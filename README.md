@@ -22,11 +22,13 @@ Each row is a paired A/B on one machine with the GGUF and config unchanged and o
 |---|---|---|---|---|---|
 | RTX 3090 24GB | 122.3 | 177.7 | 2 | 0.80 | [@sudoingX](https://x.com/sudoingX) |
 | RTX 5090 laptop 24GB | 134.0 | 212.7 | 2 | 0.82 | [@sudoingX](https://x.com/sudoingX) |
+| Tesla V100 32GB | 69.7 | 106.9 | 2 | 0.80 | [@macdoctor-ca](https://github.com/macdoctor-ca) |
 
 \* RTX 3090: UD-IQ4_XS, 8K window, f16 cache, llama.cpp b12974 (72a780e), Linux/CUDA, 390 W limit, mean of 2 runs.
 \* RTX 5090 laptop: UD-IQ4_XS, 131,072 window, f16 cache, llama.cpp b13005 (0a069810e), Linux/CUDA, VRAM 22,578 MiB off / 23,876 MiB on, `probe.py` median of 3 runs after a warmup, both arms started by `serve.sh` (`--no-mtp` and the default).
+\* Tesla V100 32GB: UD-Q4_K_M (unsloth/Qwen4-35B-A3B-GGUF), 262,144 window, q8_0 cache, llama.cpp b12991 (7a7142b20) custom CUDA sm_70 build, Linux/CUDA, VRAM 26,629 MiB off / 28,499 MiB on, n-gram engram + token embeddings CPU-offloaded (mmap + lazy-mode), `probe.py` unchanged at 7f8c075, median of 3 runs after a warmup, both arms launched directly with `--parallel 1 --fit off` (full flags in [sweeps/v100.md](sweeps/v100.md)).
 
-Deeper studies per card live in [sweeps/](sweeps/): [RTX 3090](sweeps/rtx-3090.md) · [RTX 5090 laptop](sweeps/rtx-5090-laptop.md).
+Deeper studies per card live in [sweeps/](sweeps/): [RTX 3090](sweeps/rtx-3090.md) · [RTX 5090 laptop](sweeps/rtx-5090-laptop.md) · [Tesla V100 32GB](sweeps/v100.md).
 
 ## Run it
 
