@@ -22,11 +22,13 @@ Each row is a paired A/B on one machine with the GGUF and config unchanged and o
 |---|---|---|---|---|---|
 | RTX 3090 24GB | 122.3 | 177.7 | 2 | 0.80 | [@sudoingX](https://x.com/sudoingX) |
 | RTX 5090 laptop 24GB | 134.0 | 212.7 | 2 | 0.82 | [@sudoingX](https://x.com/sudoingX) |
+| 4× Tesla T4 15GB | 28.1 | 37.6 | 2 | 0.80 | [@maicent](https://github.com/maicent) |
 
 \* RTX 3090: UD-IQ4_XS, 8K window, f16 cache, llama.cpp b12974 (72a780e), Linux/CUDA, 390 W limit, mean of 2 runs.
 \* RTX 5090 laptop: UD-IQ4_XS, 131,072 window, f16 cache, llama.cpp b13005 (0a069810e), Linux/CUDA, VRAM 22,578 MiB off / 23,876 MiB on, `probe.py` median of 3 runs after a warmup, both arms started by `serve.sh` (`--no-mtp` and the default).
+\* 4× Tesla T4: UD-IQ4_XS, 262,144 window, f16 cache, llama.cpp b12973 (59b7165), Windows Server 2025 / CUDA 12.2, TCC, layer split across four cards, VRAM 8,156 / 7,218 / 7,678 / 7,736 MiB, `probe.py` median of 3 runs after a warmup.
 
-Deeper studies per card live in [sweeps/](sweeps/): [RTX 3090](sweeps/rtx-3090.md) · [RTX 5090 laptop](sweeps/rtx-5090-laptop.md).
+Deeper studies per card live in [sweeps/](sweeps/): [RTX 3090](sweeps/rtx-3090.md) · [RTX 5090 laptop](sweeps/rtx-5090-laptop.md) · [4× Tesla T4](sweeps/4x-tesla-t4.md).
 
 ## Run it
 
