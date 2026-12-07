@@ -22,9 +22,11 @@ Each row is a paired A/B on one machine with the GGUF and config unchanged and o
 |---|---|---|---|---|---|
 | RTX 3090 24GB | 122.3 | 177.7 | 2 | 0.80 | [@sudoingX](https://x.com/sudoingX) |
 | RTX 5090 laptop 24GB | 134.0 | 212.7 | 2 | 0.82 | [@sudoingX](https://x.com/sudoingX) |
+| RX 7900 XTX 24GB | 101.0 | 123.9 | 2 | 0.70 | [@revre73](https://github.com/revre73) |
 
 \* RTX 3090: UD-IQ4_XS, 8K window, f16 cache, llama.cpp b12974 (72a780e), Linux/CUDA, 390 W limit, mean of 2 runs.
 \* RTX 5090 laptop: UD-IQ4_XS, 131,072 window, f16 cache, llama.cpp b13005 (0a069810e), Linux/CUDA, VRAM 22,578 MiB off / 23,876 MiB on, `probe.py` median of 3 runs after a warmup, both arms started by `serve.sh` (`--no-mtp` and the default).
+\* RX 7900 XTX: UD-IQ4_XS (unsloth GGUF, 2 shards), 131,072 window, q4_0 KV cache, llama.cpp b12966-8c5da94e7 (unsloth build), Windows/ROCm, 22.4 GB VRAM in use, `probe.py` unchanged at 7f8c075, median of 3 runs after a warmup, both arms `--parallel 1`. The embedding layer stays on CPU (`-ot per_layer_token_embd=CPU`, mmap/lazy load) because the machine has only 16 GB of system RAM — one reason this row sits below the CUDA rows.
 
 Deeper studies per card live in [sweeps/](sweeps/): [RTX 3090](sweeps/rtx-3090.md) · [RTX 5090 laptop](sweeps/rtx-5090-laptop.md).
 
