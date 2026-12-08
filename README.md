@@ -102,6 +102,16 @@ RTX 3090, real source code as the prompt, 256 tokens out:
 
 On f16 the gain holds near 1.4x all the way down. On a quantized cache it grows with depth (1.21x at 1K, 1.88x at 130K, 2.01x at 262K): without MTP, llama.cpp b12974 decodes a q8_0 / q4_0 cache with a kernel that reads every cached token, where f16 gets the sparse path that reads only the ~2,048 selected keys, and MTP's 3-token verify batches take a different kernel that recovers most of that loss.
 
+RTX 5090 laptop, f16 cache, llama.cpp master `de96f03` with `-bs`, the same kind of prompt ([both builds, prefill and the method](sweeps/rtx-5090-laptop.md#rtx-5090-laptop-24gb-128k-deep-1093-to-1850-toks)):
+
+| depth | f16 cache | f16 + MTP | prefill, MTP |
+|---|---|---|---|
+| 1,024 | 142.6 | 223.8 | 0.35 s |
+| 32,768 | 134.9 | 221.3 | 8.03 s |
+| 130,816 | 116.1 | **185.0** | 34.22 s |
+
+The laptop's gain is 1.57-1.64x at these depths, and 1.34x at 8,192 deep, where only 59% of drafts are accepted on that stretch of the prompt.
+
 n-max sweep on the 3090, built-in head: n1 160.6, **n2 177.7**, n3 172.0, n4 165.3 tok/s (means of 2 runs). On the laptop (b13005, Dec 8, medians of 3): n1 186.4, **n2 221.6**, n3 211.3, n4 206.0, and on master with `-bs` n2 still beats n3, 241.3 to 231.8.
 
 ## Pick your window
@@ -176,9 +186,9 @@ Qwen trained a multi-token-prediction (nextn) layer into Qwen4-35B-A3B, and unsl
 
 ## Caveats
 
-- **Acceptance depends on the text and the sampler:** 80% on the greedy chat, 63-78% on code continuation deep in the window, and lower on sampled agent work, so the gain shrinks there too. Measure your own workload, `probe.py` or the `draft acceptance` lines in the server log.
+- **Acceptance depends on the text and the sampler:** 80% on the greedy chat, 59-83% on code continuation deep in the window, and lower on sampled agent work, so the gain shrinks there too. Measure your own workload, `probe.py` or the `draft acceptance` lines in the server log.
 - **`--parallel 1`, always:** speculative decoding is a single-stream speedup, and a baseline measured with more slots reads low and inflates the gain.
-- **MTP costs ~10% of prefill** (41.6 s vs 37.4 s to the first token at 128K) and VRAM that grows with the window, 776 MiB at 8K on the 3090 and 1,298 MiB at 131,072 on the laptop, which is why the MTP windows are smaller.
+- **MTP costs 6-10% of prefill** (at 128K, 41.6 s vs 37.4 s to the first token on the 3090 and 34.2 s vs 31.6 s of prefill on the laptop) and VRAM that grows with the window, 776 MiB at 8K on the 3090 and 1,298 MiB at 131,072 on the laptop, which is why the MTP windows are smaller.
 - **These are early llama.cpp speeds** for a new architecture, and upstream is still working on it: two kernel fusions merged Dec 6 to 8 added 3-4% on the laptop.
 - **Your absolute numbers will differ** with the card, driver and power limit. The paired deltas are the durable part.
 

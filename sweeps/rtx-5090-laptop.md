@@ -16,7 +16,7 @@ Setup for every section: my RTX 5090 laptop (llama.cpp sees 23,981 MiB), Linux/C
 
 - **+59% (1.59x)** at the same window and cache. The 3090's +45% ran on b12974 at an 8K window, so the gap between the two cards isn't the card alone.
 - MTP takes 1,298 MiB of VRAM at this window, against 776 MiB at an 8K window on the 3090, so its cost grows with the window.
-- Deeper in the window, from an earlier run of the same command: 160.68 tok/s at 130,816 deep with MTP on, 36.4 s to the first token (3,604.5 tok/s prefill), 76.2% of drafts accepted. There's no MTP-off run at that depth on this laptop yet, so treat it as a screen.
+- Deeper in the window, MTP off and on, on both builds: [128K deep, 109.3 to 185.0 tok/s](#rtx-5090-laptop-24gb-128k-deep-1093-to-1850-toks).
 
 ### RTX 5090 laptop 24GB: `long` steps itself down to 270,336
 *by [@sudoingX](https://x.com/sudoingX)*
@@ -91,3 +91,36 @@ b13005, MTP n-max 2, 131,072 window, f16 cache, one flag changed per arm, the sa
 
 - Only `-bs` beat the control. p-min stops drafting early, which lifts acceptance and costs a fifth of the speed.
 - Thread count and polling don't help: the CPU only reads a few rows of the n-gram table per token.
+
+### RTX 5090 laptop 24GB: 128K deep, 109.3 to 185.0 tok/s
+*by [@sudoingX](https://x.com/sudoingX)*
+
+Both builds, MTP off and on, from 1K to 130,816 deep in the fast preset's window (131,072, f16 cache). Each arm is a fresh `serve.sh` start (`--no-bs` on b13005, `-bs` on master), then two passes of a client that sends real llama.cpp source as the prompt (the b13005 tree, tokenized, each depth a prefix of the next), greedy, 256 tokens out, prompt cache off. Decode and prefill come from the server's timings. The arms ran in this order: master with MTP, master, b13005 with MTP, b13005, master with MTP again. The two master + MTP arms are pooled (4 passes), and the second one ran 0.6-2.3% slower.
+
+Decode, tok/s:
+
+| depth | b13005, MTP off | b13005, MTP | master `-bs`, MTP off | master `-bs`, MTP | drafts accepted (master, MTP) |
+|---|---|---|---|---|---|
+| 1,024 | 134.3 | 201.0 | 142.6 | **223.8** | 74% |
+| 8,192 | 131.8 | 170.2 | 140.4 | **188.4** | 59% |
+| 32,768 | 126.5 | 191.7 | 134.9 | **221.3** | 83% |
+| 65,536 | 119.4 | 184.5 | 127.3 | **198.9** | 76% |
+| 130,816 | 109.3 | 165.5 | 116.1 | **185.0** | 81% |
+
+Prefill on master with `-bs`:
+
+| depth | time, MTP off | time, MTP | rate, MTP off | rate, MTP |
+|---|---|---|---|---|
+| 1,024 | 0.31 s | 0.35 s | 3,342 tok/s | 2,999 tok/s |
+| 8,192 | 1.72 s | 1.82 s | 4,763 tok/s | 4,493 tok/s |
+| 32,768 | 7.52 s | 8.03 s | 4,360 tok/s | 4,080 tok/s |
+| 65,536 | 15.03 s | 16.09 s | 4,362 tok/s | 4,073 tok/s |
+| 130,816 | 31.60 s | **34.22 s** | 4,139 tok/s | **3,823 tok/s** |
+
+- **130,816 deep:** master with `-bs` and MTP decodes 185.0 tok/s, 1.69x b13005 without MTP (109.3) and +11.8% over b13005 with MTP (165.5), and prefills the 130,816 tokens in 34.2 s.
+- **MTP's gain holds with depth:** 1.34-1.64x on master and 1.29-1.55x on b13005, above the 3090's 1.36-1.39x on f16 (b12974).
+- **The build and `-bs`:** +6-7% at every depth with MTP off and +8-15% with MTP on.
+- **The 8K dip is the text:** that stretch of source accepted 59% of drafts on both builds, against 74-83% at the other depths, so MTP's gain follows the text more than the depth.
+- **Prefill:** MTP costs 5.7-7.6% of it from 8K deep on (7.6% at 130,816), and master prefills about 2% faster than b13005 from 8K on. A 1K prompt is too short for a steady rate.
+- **Greedy text deep in the window isn't bit-exact across setups:** every arm's passes ended on the same text, and so did the two master + MTP arms, but on each build MTP on and off ended differently at every depth, and the two builds ended differently from 32,768 deep (compared on the last 160 characters of each answer). Most likely near-tie tokens flipping on small float differences between kernels. The three chat prompts above stay byte-identical across both builds and `-bs`.
+- **VRAM and power:** 23,875 to 23,935 MiB with MTP and 22,577 to 22,621 MiB without, from 1K to 130,816 deep, out of the 23,981 MiB llama.cpp sees, and the GPU averaged 167.5 W while busy (max 172.1 W) against its 175 W cap.
