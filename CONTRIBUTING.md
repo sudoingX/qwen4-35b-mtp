@@ -7,7 +7,7 @@ The easy way to get a clean pair: `./serve.sh --no-mtp` and `python3 probe.py`, 
 A mergeable PR has:
 
 1. **One table row:** card, baseline tok/s, with-MTP tok/s, n-max used, acceptance, contributor link.
-2. **One footnote** (`\* ` prefix, matching the block): quant + repo, window, KV cache type, llama.cpp build, OS/backend, VRAM in use, and your method (`probe.py` unchanged at a stated commit is the default; if your method differs, say exactly how).
+2. **One footnote** (`\* ` prefix, matching the block): quant + repo, window, KV cache type, llama.cpp build, whether `-bs` was on (`serve.sh` turns it on when your llama-server has it), OS/backend, VRAM in use, and your method (`probe.py` unchanged at a stated commit is the default; if your method differs, say exactly how).
 3. **Both arms at `--parallel 1`.** `serve.sh` sets it. If you run llama-server yourself, set it too: a baseline with more slots reads low and inflates your gain.
 4. **Medians of at least 3 runs** (`probe.py` runs 3 after a warmup). Single-run screens belong in prose, labeled as screens.
 5. **Sweeps, findings and analysis go in `sweeps/<card-family>.md`** (see the [sweeps index](sweeps/README.md)), the README stays row plus footnote only. Honest caveats raise the odds of a merge, they never lower them.

@@ -1,6 +1,6 @@
 # Qwen4-35B-A3B MTP: up to 2x decode on one 24 GB card
 
-Two llama.cpp flags turn on the multi-token-prediction head that already ships inside unsloth's Qwen4-35B-A3B GGUF. One chat on my RTX 5090 laptop went from 134.0 to 212.7 tok/s (+59%) and on my RTX 3090 from 122.3 to 177.7 (+45%), and 262K deep in the window on a q4_0 cache the 3090 went from 38.0 to 76.2 tok/s (2.01x). All it takes is llama.cpp b12969 or newer.
+Two llama.cpp flags turn on the multi-token-prediction head that already ships inside unsloth's Qwen4-35B-A3B GGUF. One chat on my RTX 5090 laptop went from 146.8 to 241.4 tok/s (+64%) and on my RTX 3090 from 122.3 to 177.7 (+45%), and 262K deep in the window on a q4_0 cache the 3090 went from 38.0 to 76.2 tok/s (2.01x). All it takes is llama.cpp b12969 or newer, and llama.cpp master from Dec 8 2026 with `-bs` adds another 10% on top of MTP: [Newer llama.cpp and `-bs`](#newer-llamacpp-and--bs).
 
 `serve.sh` starts it with the measured config and checks the engine, the model and the VRAM before and after the start, and `probe.py` measures your card with MTP off and on so you can add your row to the [speed table](#speed-table).
 
@@ -12,6 +12,20 @@ Two llama.cpp flags turn on the multi-token-prediction head that already ships i
 
 MTP is off by default (`--spec-type none`), and n-max 2 beat the default of 3 on the sweep. Older recipes use `--draft-max`, which current llama.cpp rejects.
 
+## Newer llama.cpp and `-bs`
+
+Two more changes stack on top of MTP. My RTX 5090 laptop on Dec 8, same GGUF, window and cache, `probe.py` after each `serve.sh` start:
+
+| llama.cpp | sampling | MTP off | MTP on |
+|---|---|---|---|
+| b13005 (Dec 5) | CPU | 137.4 | 218.5 |
+| master `de96f03` (Dec 8) | GPU (`-bs`) | 146.8 | **241.4** |
+
+- **The build:** master has two Qwen4 kernel fusions that b13005 lacks, [#33707](https://github.com/ggml-org/llama.cpp/pull/33707) (160 fewer kernel launches per token) and [#33868](https://github.com/ggml-org/llama.cpp/pull/33868) (the linear-attention layers), worth 3-4% on their own. b13085, the newest tag on Dec 8, doesn't have #33868 yet, so build master until the next tag.
+- **`-bs`** samples the next token on the GPU instead of the CPU, worth 5-6% on either build. llama.cpp still calls it experimental, so I checked two things: every n-max 2 run gave byte-identical text on three prompts with it on and off, and tool calls still work, because llama.cpp samples any request with a grammar on the CPU by itself.
+- **Together** they're +10.5% with MTP on (218.5 to 241.4 tok/s), and the gain held on prose (176.8 to 194.2) and at Qwen's sampling settings (172.9 to 189.3). The runs are in the [laptop sweeps](sweeps/rtx-5090-laptop.md).
+- `serve.sh` turns `-bs` on when your llama-server has it, `--no-bs` turns it off.
+
 ## Speed table
 
 My two cards are the first rows, and every card is welcome next to them: NVIDIA, AMD, Apple Silicon, unified-memory boxes and multi-GPU rigs. Run the A/B from [Measure it yourself](#measure-it-yourself) and open a PR with your row and its footnote, [CONTRIBUTING.md](CONTRIBUTING.md) has the contract.
@@ -21,10 +35,10 @@ Each row is a paired A/B on one machine with the GGUF and config unchanged and o
 | Card | Baseline tok/s | With MTP tok/s | n-max | Acceptance | Contributor |
 |---|---|---|---|---|---|
 | RTX 3090 24GB | 122.3 | 177.7 | 2 | 0.80 | [@sudoingX](https://x.com/sudoingX) |
-| RTX 5090 laptop 24GB | 134.0 | 212.7 | 2 | 0.82 | [@sudoingX](https://x.com/sudoingX) |
+| RTX 5090 laptop 24GB | 146.8 | 241.4 | 2 | 0.81 | [@sudoingX](https://x.com/sudoingX) |
 
 \* RTX 3090: UD-IQ4_XS, 8K window, f16 cache, llama.cpp b12974 (72a780e), Linux/CUDA, 390 W limit, mean of 2 runs.
-\* RTX 5090 laptop: UD-IQ4_XS, 131,072 window, f16 cache, llama.cpp b13005 (0a069810e), Linux/CUDA, VRAM 22,578 MiB off / 23,876 MiB on, `probe.py` median of 3 runs after a warmup, both arms started by `serve.sh` (`--no-mtp` and the default).
+\* RTX 5090 laptop: UD-IQ4_XS, 131,072 window, f16 cache, llama.cpp master de96f03 (Dec 8 2026) with `-bs` in both arms, Linux/CUDA, VRAM 22,577 MiB off / 23,875 MiB on, `probe.py` median of 3 runs after a warmup, both arms started by `serve.sh` (`--no-mtp` and the default). On b13005 without `-bs` the same pair was 134.0 / 212.7 on Dec 6 and 137.4 / 218.5 on Dec 8.
 
 Deeper studies per card live in [sweeps/](sweeps/): [RTX 3090](sweeps/rtx-3090.md) · [RTX 5090 laptop](sweeps/rtx-5090-laptop.md).
 
@@ -38,7 +52,7 @@ hf download unsloth/Qwen4-35B-A3B-GGUF --include "UD-IQ4_XS/*" --local-dir qwen4
 
 That serves an OpenAI-compatible API at `http://127.0.0.1:8080/v1` (model `qwen4-35b-a3b`) for any chat UI or agent.
 
-Before the start, `serve.sh` checks that `llama-server` knows `draft-mtp` and sees a GPU, that both shards are there and that the card has room. After the start it sends one real request, because one step past the VRAM ceiling the server can load fine and then die on its first request. If the card runs out of memory, say with a desktop on the same GPU, it steps the window down 4,096 tokens and tries again. On my 5090 laptop `long` lands at 270,336 that way.
+Before the start, `serve.sh` checks that `llama-server` knows `draft-mtp` and sees a GPU, that both shards are there and that the card has room. After the start it sends one real request, because one step past the VRAM ceiling the server can load fine and then die on its first request. If the card runs out of memory, say with a desktop on the same GPU, it steps the window down 4,096 tokens and tries again. On my 5090 laptop `long` lands at 270,336 that way. It also turns on `-bs` when llama-server has it, and if a start with `-bs` fails for any other reason than memory, it tries again without it.
 
 | preset | window | KV cache | MTP |
 |---|---|---|---|
@@ -47,7 +61,7 @@ Before the start, `serve.sh` checks that `llama-server` knows `draft-mtp` and se
 | `./serve.sh max` | 462,848 | q4_0 | off, it doesn't fit there |
 | `./serve.sh 1m` | 1,048,576 | q4_0 | off, 16 expert layers in system RAM |
 
-`--no-mtp` runs any preset without MTP (the baseline for `probe.py`), and `./serve.sh --help` lists the rest: `--ctx`, `--kv`, `--n-max`, `--port`, `--model`, and extra llama-server flags after `--`. It finds `llama-server` on your PATH, or set `LLAMA_SERVER=/path/to/llama-server`.
+`--no-mtp` runs any preset without MTP (the baseline for `probe.py`), and `./serve.sh --help` lists the rest: `--ctx`, `--kv`, `--n-max`, `--no-bs`, `--port`, `--model`, and extra llama-server flags after `--`. It finds `llama-server` on your PATH, or set `LLAMA_SERVER=/path/to/llama-server`.
 
 ## Full launch command
 
@@ -56,9 +70,11 @@ To run llama-server yourself, this is the `fast` preset:
 ```bash
 llama-server -m qwen4/UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf \
   -ngl 99 -fa on -c 131072 --parallel 1 --fit off \
-  --spec-type draft-mtp --spec-draft-n-max 2 \
+  --spec-type draft-mtp --spec-draft-n-max 2 -bs \
   --temp 1.0 --top-p 0.95 --top-k 20 --min-p 0
 ```
+
+- `-bs` samples on the GPU, see [Newer llama.cpp and `-bs`](#newer-llamacpp-and--bs). Drop it if your backend misbehaves with it.
 
 - `--parallel 1` gives one chat the whole window. The default (auto) makes several slots that share it, and speculative decoding is a single-stream speedup anyway.
 - `--fit off` runs exactly these settings and fails loudly if they don't fit. The default `--fit on` may change any setting you didn't pin to keep 1 GiB free. Every number here was measured with it off.
@@ -70,7 +86,7 @@ llama-server -m qwen4/UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf \
 - **GPU:** 24 GB (RTX 3090 / 3090 Ti / 4090, or an RTX 5090 laptop). The weights take 18,656 MiB of VRAM, the rest is context.
 - **System RAM:** ~12 GB free for the n-gram table (10,987 MiB) + token embeddings (333 MiB). llama.cpp keeps them in RAM by design and reads a few rows per token, so they cost no speed. 32 GB of system RAM is the comfortable floor.
 - **Disk:** 32 GB for the two IQ4_XS shards (20.5 GB + 11.5 GB).
-- **llama.cpp b12969 or newer** (the `model: qwen4` commit, Dec 3 2026). Older builds lack the qwen4 tokenizer and chat template.
+- **llama.cpp b12969 or newer** (the `model: qwen4` commit, Dec 3 2026). Older builds lack the qwen4 tokenizer and chat template. Master from Dec 8 2026 (`de96f03`) or newer is 3-4% faster, see [Newer llama.cpp and `-bs`](#newer-llamacpp-and--bs).
 - **Why IQ4_XS:** the UD-Q4_K_XL weights are 24.72 GB, which leaves no room for context on 24 GB.
 
 ## Deeper in the window it pays more
@@ -86,7 +102,7 @@ RTX 3090, real source code as the prompt, 256 tokens out:
 
 On f16 the gain holds near 1.4x all the way down. On a quantized cache it grows with depth (1.21x at 1K, 1.88x at 130K, 2.01x at 262K): without MTP, llama.cpp b12974 decodes a q8_0 / q4_0 cache with a kernel that reads every cached token, where f16 gets the sparse path that reads only the ~2,048 selected keys, and MTP's 3-token verify batches take a different kernel that recovers most of that loss.
 
-n-max sweep on the 3090, built-in head: n1 160.6, **n2 177.7**, n3 172.0, n4 165.3 tok/s (means of 2 runs).
+n-max sweep on the 3090, built-in head: n1 160.6, **n2 177.7**, n3 172.0, n4 165.3 tok/s (means of 2 runs). On the laptop (b13005, Dec 8, medians of 3): n1 186.4, **n2 221.6**, n3 211.3, n4 206.0, and on master with `-bs` n2 still beats n3, 241.3 to 231.8.
 
 ## Pick your window
 
@@ -102,7 +118,7 @@ Turn MTP on whenever it fits.
 | **1M** | see [The full 1M window](#the-full-1m-window) | 63.3 at 1K; 11.6 at 1,048,064 | 22 min at 1M |
 
 - **With MTP and a smaller ubatch** the q4_0 window grows to 323,584 (`-ub 256`) or 344,064 (`-ub 128`).
-- **Without MTP, a quantized cache costs ~40% of decode deep in the window.** At 130,816 deep: f16 98.2 tok/s, q8_0 59.7, q4_0 58.3. At 1K deep all three are within 3%, and prefill is the same. q8_0 and q4_0 run at the same speed and q4_0 fits more. KV quality wasn't measured beyond MTP acceptance.
+- **Without MTP, a quantized cache costs ~40% of decode deep in the window.** At 130,816 deep: f16 98.2 tok/s, q8_0 59.7, q4_0 58.3. At 1K deep all three are within 3%, and prefill is the same. q8_0 and q4_0 run at the same speed and q4_0 fits more. KV quality wasn't measured beyond MTP acceptance. That's b12974: since [#33682](https://github.com/ggml-org/llama.cpp/pull/33682) (Dec 7) a q8_0 cache takes the same sparse kernel as f16, and upstream measured 67.91 to 121.93 tok/s at 131,072 deep on an RTX 5090 Laptop with this IQ4_XS. q4_0 is unchanged, and I haven't re-run these tables on it yet.
 - **No drafter, f16:** `-c 188416` is the biggest f16 window (98.2 tok/s at 130,816 deep). Use it if MTP acceptance is poor on your text.
 - **`-ub 256` / `-ub 128` buy window and leave decode alone,** because the compute buffer is the wall (the indexer scores scale with ubatch x context). They cost prefill: at 262,144 deep the first token takes 85 s at the default `-ub 512` (3,080 tok/s), 112 s at `-ub 256` (2,346) and 143 s at `-ub 128` (1,837). Decode is 38.0 tok/s in all three.
 
@@ -163,7 +179,7 @@ Qwen trained a multi-token-prediction (nextn) layer into Qwen4-35B-A3B, and unsl
 - **Acceptance depends on the text and the sampler:** 80% on the greedy chat, 63-78% on code continuation deep in the window, and lower on sampled agent work, so the gain shrinks there too. Measure your own workload, `probe.py` or the `draft acceptance` lines in the server log.
 - **`--parallel 1`, always:** speculative decoding is a single-stream speedup, and a baseline measured with more slots reads low and inflates the gain.
 - **MTP costs ~10% of prefill** (41.6 s vs 37.4 s to the first token at 128K) and VRAM that grows with the window, 776 MiB at 8K on the 3090 and 1,298 MiB at 131,072 on the laptop, which is why the MTP windows are smaller.
-- **These are early llama.cpp speeds** for a new architecture, and upstream is still working on it.
+- **These are early llama.cpp speeds** for a new architecture, and upstream is still working on it: two kernel fusions merged Dec 6 to 8 added 3-4% on the laptop.
 - **Your absolute numbers will differ** with the card, driver and power limit. The paired deltas are the durable part.
 
 ## Measure it yourself

@@ -2,7 +2,7 @@
 
 Deep dives for Qwen4-35B-A3B MTP on the RTX 5090 Laptop GPU (24 GB). The row and footnote live in the main [speed table](../README.md#speed-table).
 
-Setup for every section: my RTX 5090 laptop (llama.cpp sees 23,981 MiB), Linux/CUDA, llama.cpp b13005 (`0a069810e`), unsloth UD-IQ4_XS. The desktop runs on the integrated GPU, so the 5090 holds nothing else (16 MiB in use with the server stopped). Measured Dec 6 2026.
+Setup for every section: my RTX 5090 laptop (llama.cpp sees 23,981 MiB), Linux/CUDA, llama.cpp b13005 (`0a069810e`) unless the section says otherwise, unsloth UD-IQ4_XS. The desktop runs on the integrated GPU, so the 5090 holds nothing else (16 MiB in use with the server stopped). Measured Dec 6 and Dec 8 2026.
 
 ### RTX 5090 laptop 24GB: serve.sh A/B, MTP off against MTP on
 *by [@sudoingX](https://x.com/sudoingX)*
@@ -32,3 +32,62 @@ Setup for every section: my RTX 5090 laptop (llama.cpp sees 23,981 MiB), Linux/C
 `probe.py` at 270,336: 206.01 / 211.98 / 212.19 tok/s, median **212.0**, 318/383 = 83% of drafts accepted. At shallow depth the q4_0 cache with MTP runs as fast as f16 with MTP (212.7).
 
 Both failure modes showed up on real hardware: the MTP buffer landing in system RAM at load, and the load that passes `/health` and dies on its first request. A launcher that only waits for `/health` would have handed you the 274,432 server.
+
+### RTX 5090 laptop 24GB: llama.cpp master and `-bs`, 218.5 to 241.4 tok/s with MTP on
+*by [@sudoingX](https://x.com/sudoingX)*
+
+Two builds: b13005 (`0a069810e`, Dec 5) and master `de96f03` (Dec 8, b13085 plus 10 commits), which adds two Qwen4 kernel fusions, [#33707](https://github.com/ggml-org/llama.cpp/pull/33707) and [#33868](https://github.com/ggml-org/llama.cpp/pull/33868). Six `serve.sh` starts back to back (fast preset: 131,072 window, f16 cache), `probe.py` after each, the is_prime chat, greedy, 512 tokens out, median of 3 runs after a warmup.
+
+| start | llama.cpp | sampling | MTP | runs (tok/s) | median | drafts accepted | VRAM |
+|---|---|---|---|---|---|---|---|
+| 1 | b13005 | CPU (`--no-bs`) | off | 135.61 / 137.36 / 137.71 | 137.4 | | 22,577 MiB |
+| 2 | b13005 | CPU (`--no-bs`) | n-max 2 | 218.46 / 217.69 / 218.72 | 218.5 | 317/387 = 82% | 23,875 MiB |
+| 3 | master | GPU (`-bs`) | off | 147.22 / 146.78 / 146.53 | 146.8 | | 22,577 MiB |
+| 4 | master | GPU (`-bs`) | n-max 2 | 241.35 / 243.76 / 240.15 | **241.4** | 316/389 = 81% | 23,875 MiB |
+| 5 | master | GPU (`-bs`) | n-max 2 | 239.02 / 240.31 / 239.92 | 239.9 | 316/389 = 81% | 23,875 MiB |
+| 6 | b13005 | CPU (`--no-bs`) | n-max 2 | 216.44 / 216.02 / 216.14 | 216.1 | 317/387 = 82% | 23,875 MiB |
+
+- Starts 3 and 4 are the speed-table row: +64% (1.64x) from MTP on master with `-bs`.
+- Starts 1 and 2 re-run the Dec 6 row's exact commands: 137.4 to 218.5 (+59%, the Dec 6 row was 134.0 to 212.7).
+- Master with `-bs` over b13005 with MTP on: +10.5% (start 2 to 4) and +11.0% in the reverse order (6 to 5). With MTP off: +6.8% (1 to 3).
+- Every start answered a tool-call request (`get_weather`, `{"city":"Bangkok"}`) and kept serving.
+
+To split the build from `-bs`, a second A/B with my own client: the is_prime chat and a prose prompt, both greedy, plus the prose prompt at Qwen's sampling (temp 1.0, top-p 0.95, top-k 20, seed 42), 512 tokens out, median of 3 runs each, `-t 8`. The arms ran in this order, and b13005 drifted 3.6% on heat between its first and last arm, so read neighbours or the means.
+
+| arm | is_prime | prose | prose, sampled |
+|---|---|---|---|
+| b13005 | 221.9 | 179.3 | 175.0 |
+| master | 230.9 | 184.5 | 181.1 |
+| master `-bs` | **244.0** | **195.3** | **190.6** |
+| master `-bs`, n-max 3 | 231.8 | 173.6 | 152.1 |
+| b13005 `-bs` | 230.8 | 182.6 | 177.7 |
+| master `-bs` (again) | 238.5 | 193.1 | 188.0 |
+| b13005 (again) | 214.0 | 174.3 | 170.8 |
+
+- The build alone is worth 3-4% (+4.0%, +2.8% and +3.5% on master's first arm), `-bs` alone 5-6% on either build, and together about 10% on all three prompts: 218.0 to 241.3, 176.8 to 194.2 and 172.9 to 189.3 tok/s (means of the two arms each).
+- **Same text:** every n-max 2 arm, both builds, with and without `-bs`, gave byte-identical output per prompt, the seeded sampled one included, and drafts were accepted at the same rates (82% / 55% / 53%).
+- **n-max 3 still loses** on master: -3.9% on is_prime, -10.6% on prose and -19.6% at Qwen's sampling, where its depth-3 acceptance falls to 33%.
+- **Tool calls with `-bs`:** a request with tools carries a grammar, and llama.cpp turns backend sampling off for that request by itself (it logs `backend sampling is not compatible with grammar, disabling`), so it samples on the CPU at the usual speed.
+- **The power cap is the next wall:** during decode the GPU draws 165-169 W against the laptop's 175 W limit and reports the power cap as its throttle reason.
+
+### RTX 5090 laptop 24GB: ten more flags on b13005, one helped
+*by [@sudoingX](https://x.com/sudoingX)*
+
+b13005, MTP n-max 2, 131,072 window, f16 cache, one flag changed per arm, the same client as above (is_prime and prose, greedy, median of 3 runs). The control ran first and last and moved 0.5%.
+
+| arm | is_prime | prose | vs control | drafts accepted (is_prime / prose) |
+|---|---|---|---|---|
+| control (mean of 2) | 221.6 | 176.6 | | 82% / 55% |
+| `-bs` | **231.6** | **186.1** | **+4.5% / +5.4%** | 82% / 55% |
+| `-t 1` | 222.0 | 176.3 | +0.2% / -0.2% | 82% / 55% |
+| `-t 4` | 217.4 | 176.8 | -1.9% / +0.2% | 82% / 55% |
+| `GGML_CUDA_GRAPH_OPT=1` | 215.5 | 173.3 | -2.8% / -1.8% | 82% / 55% |
+| `--poll 100` | 215.3 | 174.0 | -2.9% / -1.5% | 82% / 55% |
+| n-max 1 | 186.4 | 171.4 | -15.9% / -2.9% | 97% / 74% |
+| n-max 3 | 211.3 | 161.4 | -4.6% / -8.6% | 67% / 42% |
+| n-max 4 | 206.0 | 149.7 | -7.1% / -15.2% | 54% / 31% |
+| n-max 3, `--spec-draft-p-min 0.7` | 173.0 | 137.8 | -21.9% / -22.0% | 86% / 87% |
+| n-max 4, `--spec-draft-p-min 0.7` | 171.5 | 135.2 | -22.6% / -23.4% | 83% / 81% |
+
+- Only `-bs` beat the control. p-min stops drafting early, which lifts acceptance and costs a fifth of the speed.
+- Thread count and polling don't help: the CPU only reads a few rows of the n-gram table per token.
