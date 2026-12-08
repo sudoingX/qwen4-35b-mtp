@@ -36,11 +36,13 @@ Each row is a paired A/B on one machine with the GGUF and config unchanged and o
 |---|---|---|---|---|---|
 | RTX 3090 24GB | 122.3 | 177.7 | 2 | 0.80 | [@sudoingX](https://x.com/sudoingX) |
 | RTX 5090 laptop 24GB | 146.8 | 241.4 | 2 | 0.81 | [@sudoingX](https://x.com/sudoingX) |
+| Intel Arc B390 64GB (iGPU) | 29.3 | 52.4 | 2 | 0.81 | [@synacktic](https://github.com/synacktic) |
 
 \* RTX 3090: UD-IQ4_XS, 8K window, f16 cache, llama.cpp b12974 (72a780e), Linux/CUDA, 390 W limit, mean of 2 runs.
 \* RTX 5090 laptop: UD-IQ4_XS, 131,072 window, f16 cache, llama.cpp master de96f03 (Dec 8 2026) with `-bs` in both arms, Linux/CUDA, VRAM 22,577 MiB off / 23,875 MiB on, `probe.py` median of 3 runs after a warmup, both arms started by `serve.sh` (`--no-mtp` and the default). On b13005 without `-bs` the same pair was 134.0 / 212.7 on Dec 6 and 137.4 / 218.5 on Dec 8.
+\* Intel Arc B390 64GB (Core Ultra X7 358H, Panther Lake / Xe3): UD-Q4_K_M (`unsloth/Qwen4-35B-A3B-GGUF@85a51187`), 262,144 window, f16 cache, [`synacktic/llama.cpp@503f993a3`](https://github.com/synacktic/llama.cpp/tree/503f993a3711c305a3565bfb939ce48e221d853d) (`b12885`, Vulkan fork with Xe3 kernels, fused MTP sync+draft, q4_K 98K MTP head, and `#33778` global `nextn.hnorm`), Linux/Vulkan (Mesa 26.3.1 ANV), GPU GTT 31,154 MiB off / 35,105 MiB on (10.73 GiB PLE n-gram table lazily mmap'd on NVMe via `-ot per_layer_token_embd=CPU`), `probe.py` unchanged at `b4cee9d`, median of 3 runs after a warmup, both arms launched directly with `--parallel 1 --fit off` (full flags and `n-max` sweep in [sweeps/intel-arc-b390.md](sweeps/intel-arc-b390.md)).
 
-Deeper studies per card live in [sweeps/](sweeps/): [RTX 3090](sweeps/rtx-3090.md) · [RTX 5090 laptop](sweeps/rtx-5090-laptop.md).
+Deeper studies per card live in [sweeps/](sweeps/): [RTX 3090](sweeps/rtx-3090.md) · [RTX 5090 laptop](sweeps/rtx-5090-laptop.md) · [Intel Arc B390](sweeps/intel-arc-b390.md).
 
 ## Run it
 
