@@ -7,9 +7,13 @@
 #   ./serve.sh 1m            1,048,576 window, q4_0 cache, 16 expert layers in system RAM, MTP off
 #   ./serve.sh --no-mtp      the same preset with MTP off: the baseline for probe.py
 #
-# Options: --no-mtp, --n-max N (default 2), --ctx N, --kv f16|q8_0|q4_0, --host H (default 127.0.0.1),
+# Options: --no-mtp, --n-max N (default 2), --no-bs, --ctx N, --kv f16|q8_0|q4_0, --host H (default 127.0.0.1),
 #          --port N (default 8080), --model PATH (the first .gguf shard or its folder), -- <more llama-server args>
 # Env: LLAMA_SERVER (path to llama-server), QWEN4_MODEL (same as --model), QWEN4_LOG_DIR (default ~/.cache/qwen4-35b-mtp)
+#
+# Token sampling runs on the GPU (-bs) when llama-server has the flag, --no-bs keeps it on the CPU. Requests that carry
+# a grammar (tool calls, JSON schemas) sample on the CPU either way, llama.cpp decides that per request. If a start
+# with -bs fails for any reason other than memory, it tries again without it.
 #
 # Before the start it checks the engine (llama-server found, knows draft-mtp, sees a GPU) and the model (both shards).
 # After the start it waits for /health and sends one real request, because one step past the VRAM ceiling the server
@@ -22,7 +26,7 @@ say() { printf '%s\n' "$*"; }
 num() { local n=$1 out=''; while [ ${#n} -gt 3 ]; do out=",${n:${#n}-3}$out"; n=${n:0:${#n}-3}; done; printf '%s' "$n$out"; }
 
 HERE=$(cd "$(dirname "$0")" && pwd)
-PRESET=fast MTP=1 NMAX=2 CTX='' KV='' HOST=127.0.0.1 PORT=8080
+PRESET=fast MTP=1 NMAX=2 BSAMP=1 CTX='' KV='' HOST=127.0.0.1 PORT=8080
 EXTRA=()
 MODEL=${QWEN4_MODEL:-$HERE/qwen4/UD-IQ4_XS}
 LOGDIR=${QWEN4_LOG_DIR:-$HOME/.cache/qwen4-35b-mtp}
@@ -31,13 +35,14 @@ while [ $# -gt 0 ]; do
   case $1 in
     fast|long|max|1m) PRESET=$1 ;;
     --no-mtp) MTP=0 ;;
+    --no-bs) BSAMP=0 ;;
     --n-max) NMAX=${2:?--n-max needs a number}; shift ;;
     --ctx) CTX=${2:?--ctx needs a number}; shift ;;
     --kv) KV=${2:?--kv needs f16, q8_0 or q4_0}; shift ;;
     --host) HOST=${2:?--host needs an address}; shift ;;
     --port) PORT=${2:?--port needs a number}; shift ;;
     --model) MODEL=${2:?--model needs a path}; shift ;;
-    -h|--help) sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     --) shift; EXTRA=("$@"); break ;;
     *) die "unknown argument: $1 (see ./serve.sh --help)" ;;
   esac
@@ -67,6 +72,8 @@ command -v curl >/dev/null || die "serve.sh needs curl"
 HELP=$("$SRV" --help 2>&1)
 grep -q 'draft-mtp' <<<"$HELP" && grep -q -- '--spec-draft-n-max' <<<"$HELP" \
   || die "$SRV has no draft-mtp, so it predates MTP support: update llama.cpp to b12969 or newer"
+BS=()
+[ "$BSAMP" = 1 ] && grep -q -- '--backend-sampling' <<<"$HELP" && BS=(-bs)
 VER=$("$SRV" --version 2>&1 | grep -m1 -oE 'build [0-9]+, commit [0-9a-f]+' || true)
 DEVS=$("$SRV" --list-devices 2>&1 || true)
 GPU=$(grep -E '^[[:space:]]*(CUDA|ROCm|HIP|Vulkan|MTL|SYCL|CANN|GPUOpenCL)[0-9]*:' <<<"$DEVS" | sed -E 's/^[[:space:]]+//')
@@ -105,7 +112,7 @@ try() {
   local c=$1 i r
   LOG="$LOGDIR/serve_${PRESET}_$([ "$MTP" = 1 ] && echo "mtp$NMAX" || echo nomtp)_c${c}_$(date +%Y%m%d_%H%M%S).log"
   "$SRV" -m "$MODEL" -a qwen4-35b-a3b -ngl 99 -fa on -c "$c" -ctk "$KV" -ctv "$KV" --parallel 1 --fit off \
-    ${SPEC[@]+"${SPEC[@]}"} --temp 1.0 --top-p 0.95 --top-k 20 --min-p 0 --host "$HOST" --port "$PORT" \
+    ${SPEC[@]+"${SPEC[@]}"} ${BS[@]+"${BS[@]}"} --temp 1.0 --top-p 0.95 --top-k 20 --min-p 0 --host "$HOST" --port "$PORT" \
     ${EXTRA[@]+"${EXTRA[@]}"} >"$LOG" 2>&1 &
   PID=$!
   for i in $(seq 1 600); do
@@ -123,12 +130,18 @@ try() {
     sleep 1
     if kill -0 "$PID" 2>/dev/null; then
       grep -q '"choices"' <<<"$r" && return 0
+      if [ ${#BS[@]} -gt 0 ]; then
+        cleanup; BS=(); say "  the first reply with -bs wasn't a chat completion, trying again without -bs"; return 2
+      fi
       die "the server is up but its first reply wasn't a chat completion: $r (log: $LOG)"
     fi
   fi
   wait "$PID" 2>/dev/null; PID=''
   grep -qi 'unknown model architecture' "$LOG" && die "this llama.cpp can't load qwen4: update to b12969 or newer (log: $LOG)"
   grep -qiE 'out of memory|failed to allocate|resource allocation failed|cublasCreate|OutOfMemory|OutOfDeviceMemory' "$LOG" && return 1
+  if [ ${#BS[@]} -gt 0 ]; then
+    tail -n 5 "$LOG" >&2; BS=(); say "  llama-server stopped with -bs, trying again without it"; return 2
+  fi
   tail -n 20 "$LOG" >&2
   die "llama-server stopped without a memory error, see $LOG"
 }
@@ -137,8 +150,9 @@ say "engine  $SRV${VER:+ ($VER)}"
 while IFS= read -r g; do say "gpu     $g"; done <<<"$GPU"
 say "model   $MODEL"
 for step in 0 1 2 3 4 5 6 7 8; do
-  say "start   window $(num "$CTX"), $KV cache, MTP $([ "$MTP" = 1 ] && echo "on (n-max $NMAX)" || echo off)$([ ${#EXTRA[@]} -gt 0 ] && echo ", extra: ${EXTRA[*]}")"
-  if try "$CTX"; then
+  say "start   window $(num "$CTX"), $KV cache, MTP $([ "$MTP" = 1 ] && echo "on (n-max $NMAX)" || echo off), sampling on the $([ ${#BS[@]} -gt 0 ] && echo "GPU (-bs)" || echo CPU)$([ ${#EXTRA[@]} -gt 0 ] && echo ", extra: ${EXTRA[*]}")"
+  try "$CTX"; rc=$?
+  if [ "$rc" = 0 ]; then
     say ""
     say "serving qwen4-35b-a3b at http://$HOST:$PORT/v1 (OpenAI compatible), window $(num "$CTX")"
     say "  speed check: python3 $HERE/probe.py $URL"
@@ -152,6 +166,7 @@ for step in 0 1 2 3 4 5 6 7 8; do
     say "llama-server exited, see $LOG"
     exit 0
   fi
+  [ "$rc" = 2 ] && continue
   [ "$step" = 8 ] && die "still out of GPU memory at $(num "$CTX"): free some VRAM (see nvidia-smi) or pick a smaller --ctx"
   CTX=$((CTX - 4096))
   [ "$CTX" -ge 4096 ] || die "out of GPU memory even at a tiny window: free some VRAM (see nvidia-smi)"
