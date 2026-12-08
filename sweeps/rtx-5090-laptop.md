@@ -73,7 +73,7 @@ To split the build from `-bs`, a second A/B with my own client: the is_prime cha
 ### RTX 5090 laptop 24GB: ten more flags on b13005, one helped
 *by [@sudoingX](https://x.com/sudoingX)*
 
-b13005, MTP n-max 2, 131,072 window, f16 cache, one flag changed per arm, the same client as above (is_prime and prose, greedy, median of 3 runs). The control ran first and last and moved 0.5%.
+b13005, MTP n-max 2, 131,072 window, f16 cache, one flag changed per arm, the same client as above (is_prime and prose, greedy, median of 3 runs). The control ran first and last and moved 0.4%.
 
 | arm | is_prime | prose | vs control | drafts accepted (is_prime / prose) |
 |---|---|---|---|---|
