@@ -206,6 +206,12 @@ python3 probe.py         # terminal 2
 
 Keep the card and the window fixed between the two runs, that pairing is the whole method. Then open a PR with your row for the [speed table](#speed-table).
 
+`depth.py` does the same deeper in the window: each depth you pass is one request with exactly that many tokens of llama.cpp's own source as the prompt and 256 tokens out, the request behind the depth tables in [sweeps/](sweeps/). It takes the prompt from the llama.cpp tree your llama-server was built in, or from `--corpus PATH`. A 1M-deep prompt can take close to an hour to prefill.
+
+```bash
+python3 depth.py 32768 131072   # terminal 2, against each of the two servers
+```
+
 ## How it compares on my RTX 3090 (all three on llama.cpp b12974, Dec 4)
 
 | | Qwen4-35B-A3B IQ4_XS | Inkling 2 Mini UD-Q4_K_XL | Qwen3.8-27B UD-Q4_K_XL |
