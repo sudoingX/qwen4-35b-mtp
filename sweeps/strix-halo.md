@@ -35,6 +35,7 @@ All numbers in tok/s.
 - **+71% (1.71x)** at the same window and cache, and n-max 3 beats serve.sh's default of 2 by 6.4%.
 - **`-bs` is worth nothing here,** 45.4 tok/s with and without it, and 77.6 against 77.4 with MTP, where it gave the RTX 5090 laptop 5-6%. Sampling on the CPU is a small share of a 22 ms token.
 - MTP takes 1.70 GiB of GPU memory at this window.
+- GTT counts the GPU's share only. The n-gram table and token embeddings stay in system RAM, 20.8 GiB more at Q8_0, so the model takes 61.0 GiB of the box at this window, measured in [the whole 1M window](#radeon-8060s-128gb-the-whole-1m-window-on-the-gpu).
 - **The CUDA fusions don't apply here:** master's two Qwen4 fusions ([#33707](https://github.com/ggml-org/llama.cpp/pull/33707), [#33868](https://github.com/ggml-org/llama.cpp/pull/33868)) only touch the CUDA backend, so they change nothing on Vulkan.
 
 ### Radeon 8060S 128GB: the whole 1M window on the GPU
@@ -49,7 +50,8 @@ Qwen4-35B-A3B's native window is 1,048,576 tokens, and here the whole of it fits
 
 All numbers in tok/s.
 
-- The full window with MTP takes 68.95 GiB, and the short-chat speed doesn't move from the 131,072 window (78.0 against 77.6 tok/s).
+- The full window with MTP takes 68.95 GiB of GTT, and the short-chat speed doesn't move from the 131,072 window (78.0 against 77.6 tok/s).
+- **GTT is only the GPU's share.** llama.cpp keeps the n-gram table (`per_layer_token_embd`, 20,752 MiB at Q8_0) and the token embeddings (515 MiB) in system RAM by design, 20.8 GiB more out of the same 128 GB. Measured on Dec 10 with `serve.sh --n-max 3` and one short chat: the whole 1M window takes 89.4 GiB of RAM in all and leaves 30.8 GiB available of the 125.1 GiB Linux sees, and the 131,072 window takes 61.0 GiB and leaves 59.2 GiB.
 - How much RAM the GPU may take is a kernel setting. Mine boots with `ttm.pages_limit=30146560` (115 GiB in 4 KiB pages), check yours with `cat /sys/class/drm/card*/device/mem_info_gtt_total` before asking for the full window.
 - Skip `./serve.sh 1m` here: that preset is built for 24 GB cards and runs a q4_0 cache with 16 expert layers on the CPU, and `--ctx 1048576` on the fast preset keeps everything on the GPU at f16.
 

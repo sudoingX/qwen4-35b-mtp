@@ -40,7 +40,7 @@ Each row is a paired A/B on one machine with the GGUF and config unchanged and o
 
 \* RTX 3090: UD-IQ4_XS, 8K window, f16 cache, llama.cpp b12974 (72a780e), Linux/CUDA, 390 W limit, mean of 2 runs.
 \* RTX 5090 laptop: UD-IQ4_XS, 131,072 window, f16 cache, llama.cpp master de96f03 (Dec 8 2026) with `-bs` in both arms, Linux/CUDA, VRAM 22,577 MiB off / 23,875 MiB on, `probe.py` median of 3 runs after a warmup, both arms started by `serve.sh` (`--no-mtp` and the default). On b13005 without `-bs` the same pair was 134.0 / 212.7 on Dec 6 and 137.4 / 218.5 on Dec 8.
-\* Radeon 8060S 128GB: Framework Desktop, Ryzen AI Max+ 395, unsloth **Q8_0**, 131,072 window, f16 cache, llama.cpp b13085 (`aa16847d7`) on Vulkan (Mesa 25.2.8 RADV), Linux, `-bs` in both arms (worth nothing here), platform profile `performance` with the GPU clock pinned high, GTT 39.01 GiB off / 40.71 GiB on, `probe.py` median of 3 runs after a warmup, both arms started by `serve.sh` (`--no-mtp` and `--n-max 3`). The full 1,048,576 window fits on the GPU too: 45.4 / 78.0 tok/s at 68.95 GiB.
+\* Radeon 8060S 128GB: Framework Desktop, Ryzen AI Max+ 395, unsloth **Q8_0**, 131,072 window, f16 cache, llama.cpp b13085 (`aa16847d7`) on Vulkan (Mesa 25.2.8 RADV), Linux, `-bs` in both arms (worth nothing here), platform profile `performance` with the GPU clock pinned high, GTT 39.01 GiB off / 40.71 GiB on plus 20.8 GiB of n-gram table and token embeddings in system RAM, `probe.py` median of 3 runs after a warmup, both arms started by `serve.sh` (`--no-mtp` and `--n-max 3`). The full 1,048,576 window fits on the GPU too: 45.4 / 78.0 tok/s at 68.95 GiB of GTT, 89.4 GiB of RAM in all.
 
 Deeper studies per card live in [sweeps/](sweeps/): [RTX 3090](sweeps/rtx-3090.md) · [RTX 5090 laptop](sweeps/rtx-5090-laptop.md) · [Radeon 8060S (Strix Halo)](sweeps/strix-halo.md).
 
@@ -54,7 +54,7 @@ hf download unsloth/Qwen4-35B-A3B-GGUF --include "UD-IQ4_XS/*" --local-dir qwen4
 
 That serves an OpenAI-compatible API at `http://127.0.0.1:8080/v1` (model `qwen4-35b-a3b`) for any chat UI or agent.
 
-On AMD, build llama.cpp with `-DGGML_VULKAN=ON`: on my Strix Halo Vulkan beat ROCm 75.5 to 73.2 tok/s in one chat and by 16% at 32K deep. On a 128 GB unified-memory box take Q8_0 (60 GB) and `--n-max 3`, the [Strix Halo sweep](sweeps/strix-halo.md) has the whole run block.
+On AMD, build llama.cpp with `-DGGML_VULKAN=ON`: on my Strix Halo Vulkan beat ROCm 75.5 to 73.2 tok/s in one chat and by 16% at 32K deep. On a 128 GB unified-memory box take Q8_0 (60 GB) and `--n-max 3`: it takes 61.0 GiB of RAM in all at the 131,072 window and 89.4 GiB with the whole 1M window, and the [Strix Halo sweep](sweeps/strix-halo.md) has the whole run block.
 
 Before the start, `serve.sh` checks that `llama-server` knows `draft-mtp` and sees a GPU, that every shard is there and that the card has room. After the start it sends one real request, because one step past the VRAM ceiling the server can load fine and then die on its first request. If the card runs out of memory, say with a desktop on the same GPU, it steps the window down 4,096 tokens and tries again. On my 5090 laptop `long` lands at 270,336 that way. It also turns on `-bs` when llama-server has it, and if a start with `-bs` fails for any other reason than memory, it tries again without it.
 
@@ -87,8 +87,8 @@ llama-server -m qwen4/UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf \
 
 ## What you need
 
-- **GPU:** 24 GB for the default UD-IQ4_XS, from any vendor llama.cpp supports (on NVIDIA: RTX 3090 / 3090 Ti / 4090 or an RTX 5090 laptop). The weights take 18,656 MiB of VRAM on CUDA, the rest is context. A unified-memory box like a 128 GB Strix Halo holds Q8_0 and the whole 1M window in 68.95 GiB, see the [Strix Halo sweep](sweeps/strix-halo.md).
-- **System RAM:** ~12 GB free for the n-gram table (10,987 MiB) + token embeddings (333 MiB). llama.cpp keeps them in RAM by design and reads a few rows per token, so they cost no speed. 32 GB of system RAM is the comfortable floor.
+- **GPU:** 24 GB for the default UD-IQ4_XS, from any vendor llama.cpp supports (on NVIDIA: RTX 3090 / 3090 Ti / 4090 or an RTX 5090 laptop). The weights take 18,656 MiB of VRAM on CUDA, the rest is context. A unified-memory box like a 128 GB Strix Halo holds Q8_0 and the whole 1M window, 68.95 GiB on the GPU plus 20.8 GiB in system RAM, 89.4 GiB in all, see the [Strix Halo sweep](sweeps/strix-halo.md#radeon-8060s-128gb-the-whole-1m-window-on-the-gpu).
+- **System RAM:** ~12 GB free for the n-gram table (10,987 MiB) + token embeddings (333 MiB), ~22 GB at Q8_0 (20,752 + 515 MiB). llama.cpp keeps them in RAM by design and reads a few rows per token, so they cost no speed. 32 GB of system RAM is the comfortable floor. On a unified-memory box this comes out of the same pool as the GPU's share.
 - **Disk:** 32 GB for the two IQ4_XS shards (20.5 GB + 11.5 GB), 60 GB for Q8_0.
 - **llama.cpp b12969 or newer** (the `model: qwen4` commit, Dec 3 2026). Older builds lack the qwen4 tokenizer and chat template. Master from Dec 8 2026 (`de96f03`) or newer is 3-4% faster, see [Newer llama.cpp and `-bs`](#newer-llamacpp-and--bs).
 - **Why IQ4_XS:** the UD-Q4_K_XL weights are 24.72 GB, which leaves no room for context on 24 GB. With room to spare, Q8_0 is the pick: [why Q8_0 on the Strix Halo](sweeps/strix-halo.md#radeon-8060s-128gb-why-q8_0).
