@@ -1,8 +1,8 @@
-# Qwen4-35B-A3B MTP: up to 2x decode on one 24 GB card
+# Qwen4-35B-A3B MTP: up to 2x decode in llama.cpp, on your own hardware
 
-Two llama.cpp flags turn on the multi-token-prediction head that already ships inside unsloth's Qwen4-35B-A3B GGUF. One chat on my RTX 5090 laptop went from 146.8 to 241.4 tok/s (+64%) and on my RTX 3090 from 122.3 to 177.7 (+45%), and 262K deep in the window on a q4_0 cache the 3090 went from 38.0 to 76.2 tok/s (2.01x). All it takes is llama.cpp b12969 or newer, and llama.cpp master from Dec 8 2026 with `-bs` adds another 10% on top of MTP: [Newer llama.cpp and `-bs`](#newer-llamacpp-and--bs).
+Two llama.cpp flags turn on the multi-token-prediction head that already ships inside unsloth's Qwen4-35B-A3B GGUF. One chat on my RTX 5090 laptop went from 146.8 to 241.4 tok/s (+64%), on my RTX 3090 from 122.3 to 177.7 (+45%) and on my AMD Strix Halo (Radeon 8060S, Vulkan) from 45.4 to 77.6 (+71%), where the whole 1M window fits on the GPU and still runs 78.0 tok/s. Deep in the window it pays more: 262K deep on a q4_0 cache the 3090 went from 38.0 to 76.2 tok/s (2.01x). All it takes is llama.cpp b12969 or newer, on CUDA, Vulkan or ROCm, and on CUDA llama.cpp master from Dec 8 2026 with `-bs` adds another 10% on top of MTP: [Newer llama.cpp and `-bs`](#newer-llamacpp-and--bs).
 
-`serve.sh` starts it with the measured config and checks the engine, the model and the VRAM before and after the start, and `probe.py` measures your card with MTP off and on so you can add your row to the [speed table](#speed-table).
+`serve.sh` starts it with the measured config and checks the engine, the model and the VRAM before and after the start, `probe.py` measures your card with MTP off and on, and `depth.py` does the same deep in the window. Bring any card, NVIDIA, AMD, Intel or Apple Silicon, and add your row to the [speed table](#speed-table).
 
 ## The flags
 
@@ -10,7 +10,7 @@ Two llama.cpp flags turn on the multi-token-prediction head that already ships i
 --spec-type draft-mtp --spec-draft-n-max 2
 ```
 
-MTP is off by default (`--spec-type none`), and n-max 2 beat the default of 3 on the sweep. Older recipes use `--draft-max`, which current llama.cpp rejects.
+MTP is off by default (`--spec-type none`). n-max 2 beat the default of 3 on both NVIDIA cards and 3 won on the Strix Halo (77.6 against 72.9 tok/s), so try both on yours (`./serve.sh --n-max 3`). Older recipes use `--draft-max`, which current llama.cpp rejects.
 
 ## Newer llama.cpp and `-bs`
 
@@ -21,14 +21,14 @@ Two more changes stack on top of MTP. My RTX 5090 laptop on Dec 8, same GGUF, wi
 | b13005 (Dec 5) | CPU | 137.4 | 218.5 |
 | master `de96f03` (Dec 8) | GPU (`-bs`) | 146.8 | **241.4** |
 
-- **The build:** master has two Qwen4 kernel fusions that b13005 lacks, [#33707](https://github.com/ggml-org/llama.cpp/pull/33707) (160 fewer kernel launches per token) and [#33868](https://github.com/ggml-org/llama.cpp/pull/33868) (the linear-attention layers), worth 3-4% on their own. b13085, the newest tag on Dec 8, doesn't have #33868 yet, so build master until the next tag.
-- **`-bs`** samples the next token on the GPU instead of the CPU, worth 5-6% on either build. llama.cpp still calls it experimental, so I checked two things: every n-max 2 run gave byte-identical text on three prompts with it on and off, and tool calls still work, because llama.cpp samples any request with a grammar on the CPU by itself.
+- **The build:** master has two Qwen4 kernel fusions that b13005 lacks, [#33707](https://github.com/ggml-org/llama.cpp/pull/33707) (160 fewer kernel launches per token) and [#33868](https://github.com/ggml-org/llama.cpp/pull/33868) (the linear-attention layers), worth 3-4% on their own. b13085, the newest tag on Dec 8, doesn't have #33868 yet, so build master until the next tag. Both fusions only touch the CUDA backend, so Vulkan and ROCm don't get them.
+- **`-bs`** samples the next token on the GPU instead of the CPU, worth 5-6% on either build on the laptop and nothing on the Strix Halo with Vulkan (77.6 tok/s with it, 77.4 without). llama.cpp still calls it experimental, so I checked two things: every n-max 2 run gave byte-identical text on three prompts with it on and off, and tool calls still work, because llama.cpp samples any request with a grammar on the CPU by itself.
 - **Together** they're +10.5% with MTP on (218.5 to 241.4 tok/s), and the gain held on prose (176.8 to 194.2) and at Qwen's sampling settings (172.9 to 189.3). The runs are in the [laptop sweeps](sweeps/rtx-5090-laptop.md).
 - `serve.sh` turns `-bs` on when your llama-server has it, `--no-bs` turns it off.
 
 ## Speed table
 
-My two cards are the first rows, and every card is welcome next to them: NVIDIA, AMD, Apple Silicon, unified-memory boxes and multi-GPU rigs. Run the A/B from [Measure it yourself](#measure-it-yourself) and open a PR with your row and its footnote, [CONTRIBUTING.md](CONTRIBUTING.md) has the contract.
+My three machines are the first rows, and every card is welcome next to them: NVIDIA, AMD, Intel, Apple Silicon, unified-memory boxes and multi-GPU rigs, on any backend llama.cpp runs there. Run the A/B from [Measure it yourself](#measure-it-yourself) and open a PR with your row and its footnote, [CONTRIBUTING.md](CONTRIBUTING.md) has the contract.
 
 Each row is a paired A/B on one machine with the GGUF and config unchanged and only the MTP flags changing. The test is the is_prime chat, greedy, 512 tokens out, read from the server's own timings, which is exactly what `probe.py` runs.
 
@@ -36,11 +36,13 @@ Each row is a paired A/B on one machine with the GGUF and config unchanged and o
 |---|---|---|---|---|---|
 | RTX 3090 24GB | 122.3 | 177.7 | 2 | 0.80 | [@sudoingX](https://x.com/sudoingX) |
 | RTX 5090 laptop 24GB | 146.8 | 241.4 | 2 | 0.81 | [@sudoingX](https://x.com/sudoingX) |
+| Radeon 8060S 128GB (Strix Halo) | 45.4 | 77.6 | 3 | 0.84 | [@sudoingX](https://x.com/sudoingX) |
 
 \* RTX 3090: UD-IQ4_XS, 8K window, f16 cache, llama.cpp b12974 (72a780e), Linux/CUDA, 390 W limit, mean of 2 runs.
 \* RTX 5090 laptop: UD-IQ4_XS, 131,072 window, f16 cache, llama.cpp master de96f03 (Dec 8 2026) with `-bs` in both arms, Linux/CUDA, VRAM 22,577 MiB off / 23,875 MiB on, `probe.py` median of 3 runs after a warmup, both arms started by `serve.sh` (`--no-mtp` and the default). On b13005 without `-bs` the same pair was 134.0 / 212.7 on Dec 6 and 137.4 / 218.5 on Dec 8.
+\* Radeon 8060S 128GB: Framework Desktop, Ryzen AI Max+ 395, unsloth **Q8_0**, 131,072 window, f16 cache, llama.cpp b13085 (`aa16847d7`) on Vulkan (Mesa 25.2.8 RADV), Linux, `-bs` in both arms (worth nothing here), platform profile `performance` with the GPU clock pinned high, GTT 39.01 GiB off / 40.71 GiB on, `probe.py` median of 3 runs after a warmup, both arms started by `serve.sh` (`--no-mtp` and `--n-max 3`). The full 1,048,576 window fits on the GPU too: 45.4 / 78.0 tok/s at 68.95 GiB.
 
-Deeper studies per card live in [sweeps/](sweeps/): [RTX 3090](sweeps/rtx-3090.md) · [RTX 5090 laptop](sweeps/rtx-5090-laptop.md).
+Deeper studies per card live in [sweeps/](sweeps/): [RTX 3090](sweeps/rtx-3090.md) · [RTX 5090 laptop](sweeps/rtx-5090-laptop.md) · [Radeon 8060S (Strix Halo)](sweeps/strix-halo.md).
 
 ## Run it
 
@@ -52,7 +54,9 @@ hf download unsloth/Qwen4-35B-A3B-GGUF --include "UD-IQ4_XS/*" --local-dir qwen4
 
 That serves an OpenAI-compatible API at `http://127.0.0.1:8080/v1` (model `qwen4-35b-a3b`) for any chat UI or agent.
 
-Before the start, `serve.sh` checks that `llama-server` knows `draft-mtp` and sees a GPU, that both shards are there and that the card has room. After the start it sends one real request, because one step past the VRAM ceiling the server can load fine and then die on its first request. If the card runs out of memory, say with a desktop on the same GPU, it steps the window down 4,096 tokens and tries again. On my 5090 laptop `long` lands at 270,336 that way. It also turns on `-bs` when llama-server has it, and if a start with `-bs` fails for any other reason than memory, it tries again without it.
+On AMD, build llama.cpp with `-DGGML_VULKAN=ON`: on my Strix Halo Vulkan beat ROCm 75.5 to 73.2 tok/s in one chat and by 16% at 32K deep. On a 128 GB unified-memory box take Q8_0 (60 GB) and `--n-max 3`, the [Strix Halo sweep](sweeps/strix-halo.md) has the whole run block.
+
+Before the start, `serve.sh` checks that `llama-server` knows `draft-mtp` and sees a GPU, that every shard is there and that the card has room. After the start it sends one real request, because one step past the VRAM ceiling the server can load fine and then die on its first request. If the card runs out of memory, say with a desktop on the same GPU, it steps the window down 4,096 tokens and tries again. On my 5090 laptop `long` lands at 270,336 that way. It also turns on `-bs` when llama-server has it, and if a start with `-bs` fails for any other reason than memory, it tries again without it.
 
 | preset | window | KV cache | MTP |
 |---|---|---|---|
@@ -61,7 +65,7 @@ Before the start, `serve.sh` checks that `llama-server` knows `draft-mtp` and se
 | `./serve.sh max` | 462,848 | q4_0 | off, it doesn't fit there |
 | `./serve.sh 1m` | 1,048,576 | q4_0 | off, 16 expert layers in system RAM |
 
-`--no-mtp` runs any preset without MTP (the baseline for `probe.py`), and `./serve.sh --help` lists the rest: `--ctx`, `--kv`, `--n-max`, `--no-bs`, `--port`, `--model`, and extra llama-server flags after `--`. It finds `llama-server` on your PATH, or set `LLAMA_SERVER=/path/to/llama-server`.
+`--no-mtp` runs any preset without MTP (the baseline for `probe.py`), and `./serve.sh --help` lists the rest: `--ctx`, `--kv`, `--n-max`, `--no-bs`, `--port`, `--model`, and extra llama-server flags after `--`. `--model` takes a quant's folder (`--model qwen4/Q8_0`) or its first shard. It finds `llama-server` on your PATH, or set `LLAMA_SERVER=/path/to/llama-server`.
 
 ## Full launch command
 
@@ -83,11 +87,11 @@ llama-server -m qwen4/UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf \
 
 ## What you need
 
-- **GPU:** 24 GB (RTX 3090 / 3090 Ti / 4090, or an RTX 5090 laptop). The weights take 18,656 MiB of VRAM, the rest is context.
+- **GPU:** 24 GB for the default UD-IQ4_XS, from any vendor llama.cpp supports (on NVIDIA: RTX 3090 / 3090 Ti / 4090 or an RTX 5090 laptop). The weights take 18,656 MiB of VRAM on CUDA, the rest is context. A unified-memory box like a 128 GB Strix Halo holds Q8_0 and the whole 1M window in 68.95 GiB, see the [Strix Halo sweep](sweeps/strix-halo.md).
 - **System RAM:** ~12 GB free for the n-gram table (10,987 MiB) + token embeddings (333 MiB). llama.cpp keeps them in RAM by design and reads a few rows per token, so they cost no speed. 32 GB of system RAM is the comfortable floor.
-- **Disk:** 32 GB for the two IQ4_XS shards (20.5 GB + 11.5 GB).
+- **Disk:** 32 GB for the two IQ4_XS shards (20.5 GB + 11.5 GB), 60 GB for Q8_0.
 - **llama.cpp b12969 or newer** (the `model: qwen4` commit, Dec 3 2026). Older builds lack the qwen4 tokenizer and chat template. Master from Dec 8 2026 (`de96f03`) or newer is 3-4% faster, see [Newer llama.cpp and `-bs`](#newer-llamacpp-and--bs).
-- **Why IQ4_XS:** the UD-Q4_K_XL weights are 24.72 GB, which leaves no room for context on 24 GB.
+- **Why IQ4_XS:** the UD-Q4_K_XL weights are 24.72 GB, which leaves no room for context on 24 GB. With room to spare, Q8_0 is the pick: [why Q8_0 on the Strix Halo](sweeps/strix-halo.md#radeon-8060s-128gb-why-q8_0).
 
 ## Deeper in the window it pays more
 
@@ -112,7 +116,18 @@ RTX 5090 laptop, f16 cache, llama.cpp master `de96f03` with `-bs`, the same kind
 
 The laptop's gain is 1.57-1.64x at these depths, and 1.34x at 8,192 deep, where only 59% of drafts are accepted on that stretch of the prompt.
 
-n-max sweep on the 3090, built-in head: n1 160.6, **n2 177.7**, n3 172.0, n4 165.3 tok/s (means of 2 runs). On the laptop (b13005, Dec 8, medians of 3): n1 186.4, **n2 221.6**, n3 211.3, n4 206.0, and on master with `-bs` n2 still beats n3, 241.3 to 231.8.
+Strix Halo (Radeon 8060S), Q8_0 on Vulkan, f16 cache, n-max 3, the whole 1,048,576 window allocated ([the full ladder and the method](sweeps/strix-halo.md#radeon-8060s-128gb-depth-ladder-to-1m-mtp-against-base)):
+
+| depth | f16 cache | f16 + MTP | first token, MTP |
+|---|---|---|---|
+| 1,024 | 44.30 | 72.96 | 1.2 s |
+| 131,072 | 33.69 | 64.54 | 3.2 min |
+| 262,144 | 28.01 | 52.59 | 7.9 min |
+| 1,048,064 | 14.46 | **33.26** | 53.5 min |
+
+About 1.9x from 128K to 256K deep at 86-90% acceptance is the safe read there. The 1M request drew 98% acceptance, which flatters its 2.30x.
+
+n-max sweep on the 3090, built-in head: n1 160.6, **n2 177.7**, n3 172.0, n4 165.3 tok/s (means of 2 runs). On the laptop (b13005, Dec 8, medians of 3): n1 186.4, **n2 221.6**, n3 211.3, n4 206.0, and on master with `-bs` n2 still beats n3, 241.3 to 231.8. On the Strix Halo (Vulkan, medians of 3) n3 wins: n1 61.7, n2 71.9, **n3 74.8**, n4 73.8, n5 72.8 tok/s.
 
 ## Pick your window
 
