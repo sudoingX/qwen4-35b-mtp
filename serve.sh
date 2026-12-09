@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# serve.sh: Qwen4-35B-A3B on a 24 GB card with llama.cpp and MTP on, checked before and after it starts.
+# serve.sh: Qwen4-35B-A3B with llama.cpp and MTP on, checked before and after it starts. The presets are measured on a
+# 24 GB card, and on more memory --model and --ctx take any quant and window (CUDA, Vulkan and ROCm tested).
 #
 #   ./serve.sh               fast: 131,072 window, f16 cache, MTP on (the default)
 #   ./serve.sh long          278,528 window, q4_0 cache, MTP on
@@ -200,9 +201,9 @@ for step in 0 1 2 3 4 5 6 7 8; do
     exit 0
   fi
   [ "$rc" = 2 ] && continue
-  [ "$step" = 8 ] && die "still out of GPU memory at $(num "$CTX"): free some VRAM (see nvidia-smi) or pick a smaller --ctx"
+  [ "$step" = 8 ] && die "still out of GPU memory at $(num "$CTX"): free some VRAM (nvidia-smi or amd-smi shows what holds it) or pick a smaller --ctx"
   CTX=$((CTX - 4096))
-  [ "$CTX" -ge 4096 ] || die "out of GPU memory even at a tiny window: free some VRAM (see nvidia-smi)"
+  [ "$CTX" -ge 4096 ] || die "out of GPU memory even at a tiny window: free some VRAM (nvidia-smi or amd-smi shows what holds it)"
   say "  out of GPU memory, stepping the window down to $(num "$CTX")"
   sleep 2
 done

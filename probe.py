@@ -11,6 +11,9 @@ Usage:
     python3 probe.py http://127.0.0.1:8090 --runs 5
 """
 import json
+import os
+import re
+import shutil
 import statistics
 import subprocess
 import sys
@@ -28,14 +31,30 @@ def call(url, body=None, timeout=900):
 
 
 def gpu_name(url):
+    """the GPU behind a local server: nvidia-smi, else the first device llama-server lists (AMD, Intel, Apple)"""
     if not any(h in url for h in ("127.0.0.1", "localhost", "[::1]")):
         return None
     try:
         out = subprocess.run(["nvidia-smi", "--query-gpu=name", "--format=csv,noheader"],
                              capture_output=True, text=True, timeout=10).stdout.strip()
-        return out.splitlines()[0] if out else None
+        if out:
+            return out.splitlines()[0]
     except (OSError, subprocess.SubprocessError):
-        return None
+        pass
+    here = os.path.dirname(os.path.abspath(__file__))
+    for srv in (os.environ.get("LLAMA_SERVER"), shutil.which("llama-server"),
+                os.path.join(here, "llama.cpp", "build", "bin", "llama-server")):
+        if not srv or not os.path.isfile(srv):
+            continue
+        try:
+            r = subprocess.run([srv, "--list-devices"], capture_output=True, text=True, timeout=60)
+        except (OSError, subprocess.SubprocessError):
+            continue
+        # e.g. "  Vulkan0: Radeon 8060S Graphics (RADV GFX1151) (117760 MiB, 117755 MiB free)"
+        names = re.findall(r"^\s*[A-Za-z]+\d+: (.+?) \(\d+ MiB, \d+ MiB free\)\s*$", r.stdout + r.stderr, re.M)
+        if names:
+            return names[0]
+    return None
 
 
 def main():
