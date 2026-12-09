@@ -8,14 +8,14 @@
 #   ./serve.sh --no-mtp      the same preset with MTP off: the baseline for probe.py
 #
 # Options: --no-mtp, --n-max N (default 2), --no-bs, --ctx N, --kv f16|q8_0|q4_0, --host H (default 127.0.0.1),
-#          --port N (default 8080), --model PATH (the first .gguf shard or its folder), -- <more llama-server args>
+#          --port N (default 8080), --model PATH (a quant's folder or its first .gguf shard), -- <more llama-server args>
 # Env: LLAMA_SERVER (path to llama-server), QWEN4_MODEL (same as --model), QWEN4_LOG_DIR (default ~/.cache/qwen4-35b-mtp)
 #
 # Token sampling runs on the GPU (-bs) when llama-server has the flag, --no-bs keeps it on the CPU. Requests that carry
 # a grammar (tool calls, JSON schemas) sample on the CPU either way, llama.cpp decides that per request. If a start
 # with -bs fails for any reason other than memory, it tries again without it.
 #
-# Before the start it checks the engine (llama-server found, knows draft-mtp, sees a GPU) and the model (both shards).
+# Before the start it checks the engine (llama-server found, knows draft-mtp, sees a GPU) and the model (every shard).
 # After the start it waits for /health and sends one real request, because one step past the VRAM ceiling the server
 # can load fine and then die on its first request. When the GPU runs out of memory, or MTP's buffer lands in system RAM,
 # the window steps down 4,096 tokens and it tries again, up to 8 times.
@@ -79,18 +79,51 @@ DEVS=$("$SRV" --list-devices 2>&1 || true)
 GPU=$(grep -E '^[[:space:]]*(CUDA|ROCm|HIP|Vulkan|MTL|SYCL|CANN|GPUOpenCL)[0-9]*:' <<<"$DEVS" | sed -E 's/^[[:space:]]+//')
 [ -n "$GPU" ] || die "llama-server sees no GPU (a CPU-only build?). --list-devices printed: $(tr '\n' ' ' <<<"$DEVS")"
 FREE=$(grep -oE '[0-9]+ MiB free' <<<"$GPU" | awk '{s += $1} END {print s + 0}')
-if [ "$FREE" -gt 0 ] && [ "$FREE" -lt 20000 ]; then
-  die "only $FREE MiB of VRAM free: the weights take 18,656 MiB before any context, so this needs a 24 GB card with little else on it"
-fi
 
-# model: both shards
-[ -d "$MODEL" ] && MODEL="$MODEL/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf"
+# model: a folder resolves to the one quant in it (or one folder down), then every shard has to be there
+firsts() {  # the first shard (or single-file model) of each quant directly in folder $1
+  local f
+  for f in "$1"/*.gguf; do
+    [ -f "$f" ] || continue
+    case ${f##*/} in
+      mtp-*|dflash-*|mmproj*) ;;                  # drafter heads and vision projectors, not the model
+      *-00001-of-*.gguf) printf '%s\n' "$f" ;;
+      *-[0-9][0-9][0-9][0-9][0-9]-of-*.gguf) ;;   # the later shards
+      *) printf '%s\n' "$f" ;;
+    esac
+  done
+}
+if [ -d "$MODEL" ]; then
+  D=${MODEL%/}
+  FOUND=$(firsts "$D")
+  [ -n "$FOUND" ] || FOUND=$(for sub in "$D"/*/; do firsts "${sub%/}"; done)
+  case $(printf '%s' "$FOUND" | grep -c '') in
+    0) MODEL=$D ;;
+    1) MODEL=$FOUND ;;
+    *) die "more than one model under $D, pick one with --model:
+$FOUND" ;;
+  esac
+fi
 [ -f "$MODEL" ] || die "no model at $MODEL
   get it with:  hf download unsloth/Qwen4-35B-A3B-GGUF --include \"UD-IQ4_XS/*\" --local-dir qwen4
-  or point --model (or QWEN4_MODEL) at the first .gguf shard"
+  or point --model (or QWEN4_MODEL) at a quant's folder or its first .gguf shard"
 case $MODEL in
-  *-00001-of-00002.gguf) S2=${MODEL%-00001-of-00002.gguf}-00002-of-00002.gguf
-    [ -f "$S2" ] || die "the second shard isn't next to the first: $S2" ;;
+  *-00001-of-*.gguf)
+    LAST=${MODEL##*-00001-of-}; LAST=${LAST%.gguf}
+    case $LAST in [0-9][0-9][0-9][0-9][0-9]) ;; *) die "can't read the shard count from $MODEL" ;; esac
+    i=2
+    while [ "$i" -le $((10#$LAST)) ]; do
+      SHARD=$(printf '%s-%05d-of-%s.gguf' "${MODEL%-00001-of-*}" "$i" "$LAST")
+      [ -f "$SHARD" ] || die "shard $i of $((10#$LAST)) isn't next to the first: $SHARD"
+      i=$((i + 1))
+    done ;;
+esac
+# the VRAM floor is measured for the default quant only: UD-IQ4_XS puts 18,656 MiB of weights on the GPU
+case ${MODEL##*/} in
+  *UD-IQ4_XS*)
+    if [ "$FREE" -gt 0 ] && [ "$FREE" -lt 20000 ]; then
+      die "only $FREE MiB of VRAM free: the weights take 18,656 MiB before any context, so this needs a 24 GB card with little else on it"
+    fi ;;
 esac
 
 (exec 3<>"/dev/tcp/127.0.0.1/$PORT") 2>/dev/null && die "port $PORT is already taken, pick another with --port"
