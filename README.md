@@ -37,12 +37,12 @@ Each row is a paired A/B on one machine with the GGUF and config unchanged and o
 | RTX 3090 24GB | 122.3 | 177.7 | 2 | 0.80 | [@sudoingX](https://x.com/sudoingX) |
 | RTX 5090 laptop 24GB | 146.8 | 241.4 | 2 | 0.81 | [@sudoingX](https://x.com/sudoingX) |
 | Radeon 8060S 128GB (Strix Halo) | 45.4 | 77.6 | 3 | 0.84 | [@sudoingX](https://x.com/sudoingX) |
-| Tesla V100 32GB | 69.7 | 106.9 | 2 | 0.80 | [@macdoctor-ca](https://github.com/macdoctor-ca) |
+| Tesla V100 32GB | 80.2 | 125.6 | 2 | 0.81 | [@macdoctor-ca](https://github.com/macdoctor-ca) |
 
 \* RTX 3090: UD-IQ4_XS, 8K window, f16 cache, llama.cpp b12974 (72a780e), Linux/CUDA, 390 W limit, mean of 2 runs.
 \* RTX 5090 laptop: UD-IQ4_XS, 131,072 window, f16 cache, llama.cpp master de96f03 (Dec 8 2026) with `-bs` in both arms, Linux/CUDA, VRAM 22,577 MiB off / 23,875 MiB on, `probe.py` median of 3 runs after a warmup, both arms started by `serve.sh` (`--no-mtp` and the default). On b13005 without `-bs` the same pair was 134.0 / 212.7 on Dec 6 and 137.4 / 218.5 on Dec 8.
 \* Radeon 8060S 128GB: Framework Desktop, Ryzen AI Max+ 395, unsloth **Q8_0**, 131,072 window, f16 cache, llama.cpp b13085 (`aa16847d7`) on Vulkan (Mesa 25.2.8 RADV), Linux, `-bs` in both arms (worth nothing here), platform profile `performance` with the GPU clock pinned high, GTT 39.01 GiB off / 40.71 GiB on plus 20.8 GiB of n-gram table and token embeddings in system RAM, `probe.py` median of 3 runs after a warmup, both arms started by `serve.sh` (`--no-mtp` and `--n-max 3`). The full 1,048,576 window fits on the GPU too: 45.4 / 78.0 tok/s at 68.95 GiB of GTT, 89.4 GiB of RAM in all.
-\* Tesla V100 32GB: UD-Q4_K_M (unsloth/Qwen4-35B-A3B-GGUF), 262,144 window, q8_0 cache, llama.cpp b12991 (7a7142b20) custom CUDA sm_70 build, Linux/CUDA, VRAM 26,629 MiB off / 28,499 MiB on, n-gram engram + token embeddings CPU-offloaded (mmap + lazy-mode), `probe.py` unchanged at 7f8c075, median of 3 runs after a warmup, both arms launched directly with `--parallel 1 --fit off` (full flags in [sweeps/v100.md](sweeps/v100.md)).
+\* Tesla V100 32GB: UD-Q4_K_M (unsloth/Qwen4-35B-A3B-GGUF), 262,144 window, q8_0 cache, llama.cpp master de96f03 (b13095) custom CUDA 12.9.1 sm_70 build with `-bs` in both arms, Linux/CUDA, VRAM 26,653 MiB off / 28,499 MiB on, n-gram engram + token embeddings CPU-offloaded (mmap + lazy-mode), `probe.py` unchanged at 7f8c075, median of 3 runs after a warmup, both arms launched directly with `--parallel 1 --fit off`. On b12991 (7a7142b20) without `-bs` the same pair was 69.7 / 106.9 on Dec 6 (#2); with `-bs` on b12991 the MTP arm was 115.1. Full flags and the engine/`-bs` split in [sweeps/v100.md](sweeps/v100.md).
 
 Deeper studies per card live in [sweeps/](sweeps/): [RTX 3090](sweeps/rtx-3090.md) · [RTX 5090 laptop](sweeps/rtx-5090-laptop.md) · [Radeon 8060S (Strix Halo)](sweeps/strix-halo.md) · [Tesla V100 32GB](sweeps/v100.md).
 
