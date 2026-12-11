@@ -4,6 +4,8 @@ Deep dives for Qwen4-35B-A3B MTP on my Framework Desktop, the Ryzen AI Max+ 395 
 
 Setup for every section: Linux (Ubuntu 24.04, kernel 7.0), llama.cpp b13085 (`aa16847d7`) built twice, Vulkan on Mesa 25.2.8 RADV and HIP on ROCm 7.2.1 (gfx1151, rocWMMA flash attention), unsloth **Q8_0** (not the UD-IQ4_XS of the 24 GB rows, with 128 GB there's no reason to shrink it, see [why Q8_0](#radeon-8060s-128gb-why-q8_0)), f16 cache, and the `performance` platform profile with the GPU clock pinned high, except in the power table, which tests each state. The box boots with `ttm.pages_limit=30146560`, which lets the GPU address 115 GiB of the RAM. Measured Dec 8 2026.
 
+**Dec 10, patched llama.cpp:** the same box and Q8_0 run 102.9 tok/s in one chat and 97.93 tok/s 1M tokens deep on a llama.cpp branch with new Vulkan kernels for Qwen4, everything below is stock b13085. The branch, its switches and the numbers: [strix-halo/](../strix-halo/README.md).
+
 To run it on a Strix Halo (the Vulkan packages on mine are libvulkan-dev, glslc and spirv-headers):
 
 ```bash

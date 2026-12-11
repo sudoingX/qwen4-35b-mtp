@@ -4,6 +4,10 @@ Two llama.cpp flags turn on the multi-token-prediction head that already ships i
 
 `serve.sh` starts it with the measured config and checks the engine, the model and the VRAM before and after the start, `probe.py` measures your card with MTP off and on, and `depth.py` does the same deep in the window. Bring any card, NVIDIA, AMD, Intel or Apple Silicon, and add your row to the [speed table](#speed-table).
 
+## Strix Halo on a patched llama.cpp
+
+On a llama.cpp branch with new Vulkan kernels for Qwen4, the same Q8_0 on my Strix Halo goes from 77.6 to 95.6 tok/s in one chat at n-max 3, the setting that kept stock's answers at every depth I tested, or 102.9 tok/s at n-max 4, and from 33.26 to 97.93 tok/s 1M tokens deep (n-max 4, 82.97 at n-max 3). The branch, one `env.sh` and one serve command are in [strix-halo/](strix-halo/).
+
 ## The flags
 
 ```
@@ -44,7 +48,7 @@ Each row is a paired A/B on one machine with the GGUF and config unchanged and o
 \* Radeon 8060S 128GB: Framework Desktop, Ryzen AI Max+ 395, unsloth **Q8_0**, 131,072 window, f16 cache, llama.cpp b13085 (`aa16847d7`) on Vulkan (Mesa 25.2.8 RADV), Linux, `-bs` in both arms (worth nothing here), platform profile `performance` with the GPU clock pinned high, GTT 39.01 GiB off / 40.71 GiB on plus 20.8 GiB of n-gram table and token embeddings in system RAM, `probe.py` median of 3 runs after a warmup, both arms started by `serve.sh` (`--no-mtp` and `--n-max 3`). The full 1,048,576 window fits on the GPU too: 45.4 / 78.0 tok/s at 68.95 GiB of GTT, 89.4 GiB of RAM in all.
 \* Tesla V100 32GB: UD-Q4_K_M (unsloth/Qwen4-35B-A3B-GGUF), 262,144 window, q8_0 cache, llama.cpp b12991 (7a7142b20) custom CUDA sm_70 build, Linux/CUDA, VRAM 26,629 MiB off / 28,499 MiB on, n-gram engram + token embeddings CPU-offloaded (mmap + lazy-mode), `probe.py` unchanged at 7f8c075, median of 3 runs after a warmup, both arms launched directly with `--parallel 1 --fit off` (full flags in [sweeps/v100.md](sweeps/v100.md)).
 
-Deeper studies per card live in [sweeps/](sweeps/): [RTX 3090](sweeps/rtx-3090.md) · [RTX 5090 laptop](sweeps/rtx-5090-laptop.md) · [Radeon 8060S (Strix Halo)](sweeps/strix-halo.md) · [Tesla V100 32GB](sweeps/v100.md).
+Deeper studies per card live in [sweeps/](sweeps/): [RTX 3090](sweeps/rtx-3090.md) · [RTX 5090 laptop](sweeps/rtx-5090-laptop.md) · [Radeon 8060S (Strix Halo)](sweeps/strix-halo.md) · [Strix Halo, patched llama.cpp](strix-halo/) · [Tesla V100 32GB](sweeps/v100.md).
 
 ## Run it
 
@@ -56,7 +60,7 @@ hf download unsloth/Qwen4-35B-A3B-GGUF --include "UD-IQ4_XS/*" --local-dir qwen4
 
 That serves an OpenAI-compatible API at `http://127.0.0.1:8080/v1` (model `qwen4-35b-a3b`) for any chat UI or agent.
 
-On AMD, build llama.cpp with `-DGGML_VULKAN=ON`: on my Strix Halo Vulkan beat ROCm 75.5 to 73.2 tok/s in one chat and by 16% at 32K deep. On a 128 GB unified-memory box take Q8_0 (60 GB) and `--n-max 3`: it takes 61.0 GiB of RAM in all at the 131,072 window and 89.4 GiB with the whole 1M window, and the [Strix Halo sweep](sweeps/strix-halo.md) has the whole run block.
+On AMD, build llama.cpp with `-DGGML_VULKAN=ON`: on my Strix Halo Vulkan beat ROCm 75.5 to 73.2 tok/s in one chat and by 16% at 32K deep. On a 128 GB unified-memory box take Q8_0 (60 GB) and `--n-max 3`: it takes 61.0 GiB of RAM in all at the 131,072 window and 89.4 GiB with the whole 1M window, and the [Strix Halo sweep](sweeps/strix-halo.md) has the whole run block. The patched build behind 102.9 tok/s is in [strix-halo/](strix-halo/).
 
 Before the start, `serve.sh` checks that `llama-server` knows `draft-mtp` and sees a GPU, that every shard is there and that the card has room. After the start it sends one real request, because one step past the VRAM ceiling the server can load fine and then die on its first request. If the card runs out of memory, say with a desktop on the same GPU, it steps the window down 4,096 tokens and tries again. On my 5090 laptop `long` lands at 270,336 that way. It also turns on `-bs` when llama-server has it, and if a start with `-bs` fails for any other reason than memory, it tries again without it.
 
