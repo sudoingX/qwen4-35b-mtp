@@ -2,3 +2,5 @@ qwen4/
 *.log
 __pycache__/
 llama.cpp/
+llama.cpp-3060/
+rtx-3060/draft_vocab_32k.bin

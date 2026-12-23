@@ -8,6 +8,10 @@ Two llama.cpp flags turn on the multi-token-prediction head that already ships i
 
 On a llama.cpp branch with new Vulkan kernels for Qwen4, the same Q8_0 on my Strix Halo goes from 77.6 to 95.6 tok/s in one chat at n-max 3, the setting that kept stock's answers at every depth I tested, or 102.9 tok/s at n-max 4, and from 33.26 to 97.93 tok/s 1M tokens deep (n-max 4, 82.97 at n-max 3). The branch, one `env.sh` and one serve command are in [strix-halo/](strix-halo/).
 
+## RTX 3060 on a patched llama.cpp
+
+A 12 GB RTX 3060 runs the same UD-IQ4_XS with the experts in system RAM and llama.cpp's MoE cache on the card. On a llama.cpp branch with new CUDA kernels for that setup, one chat goes from 108.1 to 170.5 tok/s against stock master with the same flags, and the whole 1M window fills and decodes 36.7 tok/s 1,033,591 tokens deep, where master can't open it on 12 GB. `build.sh`, `serve.sh`, the numbers and a Strata comparison are in [rtx-3060/](rtx-3060/).
+
 ## The flags
 
 ```
@@ -32,7 +36,7 @@ Two more changes stack on top of MTP. My RTX 5090 laptop on Dec 8, same GGUF, wi
 
 ## Speed table
 
-My three machines are the first rows, and every card is welcome next to them: NVIDIA, AMD, Intel, Apple Silicon, unified-memory boxes and multi-GPU rigs, on any backend llama.cpp runs there. Run the A/B from [Measure it yourself](#measure-it-yourself) and open a PR with your row and its footnote, [CONTRIBUTING.md](CONTRIBUTING.md) has the contract.
+My machines are the first rows, and every card is welcome next to them: NVIDIA, AMD, Intel, Apple Silicon, unified-memory boxes and multi-GPU rigs, on any backend llama.cpp runs there. Run the A/B from [Measure it yourself](#measure-it-yourself) and open a PR with your row and its footnote, [CONTRIBUTING.md](CONTRIBUTING.md) has the contract.
 
 Each row is a paired A/B on one machine with the GGUF and config unchanged and only the MTP flags changing. The test is the is_prime chat, greedy, 512 tokens out, read from the server's own timings, which is exactly what `probe.py` runs.
 
@@ -41,14 +45,16 @@ Each row is a paired A/B on one machine with the GGUF and config unchanged and o
 | RTX 3090 24GB | 122.3 | 177.7 | 2 | 0.80 | [@sudoingX](https://x.com/sudoingX) |
 | RTX 5090 laptop 24GB | 146.8 | 241.4 | 2 | 0.81 | [@sudoingX](https://x.com/sudoingX) |
 | Radeon 8060S 128GB (Strix Halo) | 45.4 | 77.6 | 3 | 0.84 | [@sudoingX](https://x.com/sudoingX) |
+| RTX 3060 12GB | 68.3 | 108.1 | 4 | 0.79 | [@sudoingX](https://x.com/sudoingX) |
 | Tesla V100 32GB | 69.7 | 106.9 | 2 | 0.80 | [@macdoctor-ca](https://github.com/macdoctor-ca) |
 
 \* RTX 3090: UD-IQ4_XS, 8K window, f16 cache, llama.cpp b12974 (72a780e), Linux/CUDA, 390 W limit, mean of 2 runs.
 \* RTX 5090 laptop: UD-IQ4_XS, 131,072 window, f16 cache, llama.cpp master de96f03 (Dec 8 2026) with `-bs` in both arms, Linux/CUDA, VRAM 22,577 MiB off / 23,875 MiB on, `probe.py` median of 3 runs after a warmup, both arms started by `serve.sh` (`--no-mtp` and the default). On b13005 without `-bs` the same pair was 134.0 / 212.7 on Dec 6 and 137.4 / 218.5 on Dec 8.
 \* Radeon 8060S 128GB: Framework Desktop, Ryzen AI Max+ 395, unsloth **Q8_0**, 131,072 window, f16 cache, llama.cpp b13085 (`aa16847d7`) on Vulkan (Mesa 25.2.8 RADV), Linux, `-bs` in both arms (worth nothing here), platform profile `performance` with the GPU clock pinned high, GTT 39.01 GiB off / 40.71 GiB on plus 20.8 GiB of n-gram table and token embeddings in system RAM, `probe.py` median of 3 runs after a warmup, both arms started by `serve.sh` (`--no-mtp` and `--n-max 3`). The full 1,048,576 window fits on the GPU too: 45.4 / 78.0 tok/s at 68.95 GiB of GTT, 89.4 GiB of RAM in all.
+\* RTX 3060 12GB: UD-IQ4_XS, 32,768 window, f16 cache, the experts in system RAM with llama.cpp's MoE cache on the card (`-cmoe -lm none --moe-cache-mib 6912 --moe-cache-cpu-share 0 -t 8`), llama.cpp master b580dc116e (Dec 22 2026) with `-bs` in both arms, Linux/CUDA, 170 W, VRAM 10,223 MiB off / 10,459 MiB on, `probe.py`'s request, median of 3 runs after a warmup, both arms launched directly with `--parallel 1 --fit off`. The [patched branch](rtx-3060/) runs 77.5 / 170.5 tok/s on the same card.
 \* Tesla V100 32GB: UD-Q4_K_M (unsloth/Qwen4-35B-A3B-GGUF), 262,144 window, q8_0 cache, llama.cpp b12991 (7a7142b20) custom CUDA sm_70 build, Linux/CUDA, VRAM 26,629 MiB off / 28,499 MiB on, n-gram engram + token embeddings CPU-offloaded (mmap + lazy-mode), `probe.py` unchanged at 7f8c075, median of 3 runs after a warmup, both arms launched directly with `--parallel 1 --fit off` (full flags in [sweeps/v100.md](sweeps/v100.md)).
 
-Deeper studies per card live in [sweeps/](sweeps/): [RTX 3090](sweeps/rtx-3090.md) · [RTX 5090 laptop](sweeps/rtx-5090-laptop.md) · [Radeon 8060S (Strix Halo)](sweeps/strix-halo.md) · [Strix Halo, patched llama.cpp](strix-halo/) · [Tesla V100 32GB](sweeps/v100.md).
+Deeper studies per card live in [sweeps/](sweeps/): [RTX 3090](sweeps/rtx-3090.md) · [RTX 5090 laptop](sweeps/rtx-5090-laptop.md) · [Radeon 8060S (Strix Halo)](sweeps/strix-halo.md) · [Strix Halo, patched llama.cpp](strix-halo/) · [RTX 3060 12GB, patched llama.cpp](rtx-3060/) · [Tesla V100 32GB](sweeps/v100.md).
 
 ## Run it
 
@@ -93,7 +99,7 @@ llama-server -m qwen4/UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf \
 
 ## What you need
 
-- **GPU:** 24 GB for the default UD-IQ4_XS, from any vendor llama.cpp supports (on NVIDIA: RTX 3090 / 3090 Ti / 4090 or an RTX 5090 laptop). The weights take 18,656 MiB of VRAM on CUDA, the rest is context. A unified-memory box like a 128 GB Strix Halo holds Q8_0 and the whole 1M window, 68.95 GiB on the GPU plus 20.8 GiB in system RAM, 89.4 GiB in all, see the [Strix Halo sweep](sweeps/strix-halo.md#radeon-8060s-128gb-the-whole-1m-window-on-the-gpu).
+- **GPU:** 24 GB for the default UD-IQ4_XS, from any vendor llama.cpp supports (on NVIDIA: RTX 3090 / 3090 Ti / 4090 or an RTX 5090 laptop). The weights take 18,656 MiB of VRAM on CUDA, the rest is context. A unified-memory box like a 128 GB Strix Halo holds Q8_0 and the whole 1M window, 68.95 GiB on the GPU plus 20.8 GiB in system RAM, 89.4 GiB in all, see the [Strix Halo sweep](sweeps/strix-halo.md#radeon-8060s-128gb-the-whole-1m-window-on-the-gpu). A 12 GB card runs it with the experts in system RAM, see [rtx-3060/](rtx-3060/).
 - **System RAM:** ~12 GB free for the n-gram table (10,987 MiB) + token embeddings (333 MiB), ~22 GB at Q8_0 (20,752 + 515 MiB). llama.cpp keeps them in RAM by design and reads a few rows per token, so they cost no speed. 32 GB of system RAM is the comfortable floor. On a unified-memory box this comes out of the same pool as the GPU's share.
 - **Disk:** 32 GB for the two IQ4_XS shards (20.5 GB + 11.5 GB), 60 GB for Q8_0.
 - **llama.cpp b12969 or newer** (the `model: qwen4` commit, Dec 3 2026). Older builds lack the qwen4 tokenizer and chat template. Master from Dec 8 2026 (`de96f03`) or newer is 3-4% faster, see [Newer llama.cpp and `-bs`](#newer-llamacpp-and--bs).
