@@ -33,11 +33,11 @@ A long prompt with six vault codes hidden from 3% to 97% of the way through and 
 ```bash
 git clone https://github.com/sudoingX/qwen4-35b-mtp && cd qwen4-35b-mtp
 ./rtx-3060/build.sh
-hf download unsloth/Qwen4-35B-A3B-GGUF --include "UD-IQ4_XS/*" --local-dir qwen4
+./rtx-3060/download.sh
 ./rtx-3060/serve.sh
 ```
 
-That serves an OpenAI-compatible API at `http://127.0.0.1:8080/v1` (model `qwen4-35b-a3b`), and `python3 probe.py` in a second terminal gives the one-chat number.
+That serves an OpenAI-compatible API at `http://127.0.0.1:8080/v1` (model `qwen4-35b-a3b`), and `python3 probe.py` in a second terminal gives the one-chat number. An agent like Hermes wants a window of at least 64K, so serve the `256k` preset for it.
 
 | preset | window | KV cache | MTP n-max | MoE cache on the card |
 |---|---|---|---|---|
@@ -47,9 +47,36 @@ That serves an OpenAI-compatible API at `http://127.0.0.1:8080/v1` (model `qwen4
 | `./rtx-3060/serve.sh 1m` | 1,048,576 | q4_0 | 2 | 500 MiB |
 
 - `build.sh` clones the branch into `llama.cpp-3060/` and builds `llama-server` for CUDA arch 86, every RTX 30 card. `--arch native` builds for the card in the machine, `--dir` puts the clone elsewhere and `--jobs` sets the compile jobs. It needs git, cmake and the CUDA toolkit 12.4 or newer. My builds took 13 and 25 minutes on about 6 CPU threads, the second a fresh clone from GitHub with the default 24 jobs.
+- `download.sh` gets the 32 GB UD-IQ4_XS into `qwen4/`, checks its sha256, and picks up where it was if you run it again after a dropped connection. If you already have the files from `hf download unsloth/Qwen4-35B-A3B-GGUF --include "UD-IQ4_XS/*" --local-dir qwen4`, they work as they are. `--uncensored` gets the uncensored model instead, see [below](#uncensored).
 - `serve.sh` finds that build on its own, checks the card, the shards and the RAM, sizes the MoE cache to the VRAM that's free, sends one real request after the start and steps the cache down, then the window, if the card runs out of memory. The cache sizes above are for a card with 11,962 MiB free and nothing else on it. With a monitor on the 3060 there is less free and the cache shrinks by the difference, which costs some speed.
 - `--stock` runs the same preset with every switch off, and with `LLAMA_SERVER` pointing at a stock llama-server it runs stock llama.cpp the same way. `--no-mtp` turns MTP off, and `./rtx-3060/serve.sh --help` lists the rest: `--n-max`, `--cache`, `--threads`, `--no-bs`, `--host`, `--port`, `--model`, and extra llama-server flags after `--`.
 - To run llama-server yourself, the first two lines of `serve.sh`'s log are the switches to source (`source rtx-3060/env.sh`, or `env.sh deep` past 32K) and the full llama-server command.
+
+## Uncensored
+
+```bash
+./rtx-3060/download.sh --uncensored
+./rtx-3060/serve.sh --uncensored
+```
+
+The model is [OS-Software's Heretic v3](https://huggingface.co/OS-Software/Qwen4-35B-A3B-Uncensored-Heretic-v3-GGUF) of Qwen4-35B-A3B in the same UD-IQ4_XS, with MTP built in. It runs on the same build and presets (`./rtx-3060/serve.sh 256k --uncensored`), shows up as `qwen4-35b-a3b-uncensored` in the API, and shares its 11.5 GB n-gram table with the official model, so having both takes 52.6 GB of disk.
+
+Both on my RTX 3060 on Dec 24, same build and flags:
+
+| | official | uncensored |
+|---|---|---|
+| eight everyday questions, answered to the end | 120.4 tok/s | 122.2 tok/s |
+| time for all eight | 109.6 s | 84.9 s |
+| `probe.py`, one chat, two starts | 168.0 and 159.9 tok/s | 150.4 and 150.9 tok/s |
+| the same chat, MTP off | 77.3 tok/s | 77.2 tok/s |
+| the same chat with the 256k preset | 123.6 tok/s | 121.4 tok/s |
+| 30K deep | 140.2 tok/s | 138.1 tok/s |
+| 256K deep | 101.9 tok/s (Dec 23) | 101.8 tok/s |
+
+- With MTP off the two are the same speed, so what's left is how often MTP's drafts fit the text. Question by question the uncensored model is 3.4% slower on average, from 10% slower on `probe.py`'s chat to 2% faster on an LRU cache.
+- It finishes the eight questions 23% sooner because it thinks less: 37% less thinking text, and answers about as long.
+- It found all six codes in the 30K and 256K prompts, and the Python I ran from both models passed its tests.
+- OS-Software counts 2 refusals in 208 prompts against 206 for the official model, on the bigger UD-Q4_K_XL. I didn't measure refusals. It does what it's told, so set your own limits before you hand it tools or other people's prompts.
 
 ## Strata
 

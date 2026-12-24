@@ -1,4 +1,5 @@
 qwen4/
+qwen4-uncensored/
 *.log
 __pycache__/
 llama.cpp/

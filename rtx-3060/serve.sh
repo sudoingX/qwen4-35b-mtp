@@ -6,10 +6,11 @@
 #   ./rtx-3060/serve.sh 256k      262,144 window, q4_0 cache, MTP n-max 2
 #   ./rtx-3060/serve.sh 512k      557,056 window (a 524,288-token prompt and room to answer), q4_0 cache, MTP n-max 2
 #   ./rtx-3060/serve.sh 1m        1,048,576 window, q4_0 cache, MTP n-max 2
+#   ./rtx-3060/serve.sh --uncensored   the uncensored model with any preset (./rtx-3060/download.sh --uncensored gets it)
 #   ./rtx-3060/serve.sh --stock   the same preset with every switch off (LLAMA_SERVER=<stock llama-server> runs stock)
 #
-# Options: --stock, --no-mtp, --n-max N, --cache MIB (the MoE cache on the card, sized to the free VRAM by default),
-#          --threads N (default 8), --no-bs, --host H (default 127.0.0.1), --port N (default 8080),
+# Options: --uncensored, --stock, --no-mtp, --n-max N, --threads N (default 8), --no-bs, --cache MIB (the MoE cache on
+#          the card, sized to the free VRAM by default), --host H (default 127.0.0.1), --port N (default 8080),
 #          --model PATH (a quant's folder or its first .gguf shard), -- <more llama-server args>
 # Env: LLAMA_SERVER (default ./llama.cpp-3060/build/bin/llama-server), QWEN4_MODEL (same as --model),
 #      QWEN4_LOG_DIR (default ~/.cache/qwen4-35b-mtp)
@@ -29,12 +30,14 @@ REF_FREE=11962
 PRESET=32k STOCK=0 MTP=1 NMAX='' CACHE='' THREADS='' BSAMP=1 HOST=127.0.0.1 PORT=8080
 EXTRA=()
 MODEL=${QWEN4_MODEL:-$ROOT/qwen4/UD-IQ4_XS}
+NAME=qwen4-35b-a3b GET='./rtx-3060/download.sh' PICKED=''
 LOGDIR=${QWEN4_LOG_DIR:-$HOME/.cache/qwen4-35b-mtp}
 
 while [ $# -gt 0 ]; do
   case $1 in
     32k|256k|512k|1m) PRESET=$1 ;;
     --stock) STOCK=1 ;;
+    --uncensored) NAME=qwen4-35b-a3b-uncensored GET='./rtx-3060/download.sh --uncensored' ;;
     --no-mtp) MTP=0 ;;
     --no-bs) BSAMP=0 ;;
     --n-max) NMAX=${2:?--n-max needs a number}; shift ;;
@@ -42,13 +45,16 @@ while [ $# -gt 0 ]; do
     --threads) THREADS=${2:?--threads needs a number}; shift ;;
     --host) HOST=${2:?--host needs an address}; shift ;;
     --port) PORT=${2:?--port needs a number}; shift ;;
-    --model) MODEL=${2:?--model needs a path}; shift ;;
-    -h|--help) sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    --model) PICKED=${2:?--model needs a path}; shift ;;
+    -h|--help) sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     --) shift; EXTRA=("$@"); break ;;
     *) die "unknown argument: $1 (see ./rtx-3060/serve.sh --help)" ;;
   esac
   shift
 done
+# --uncensored serves the folder download.sh fills, and with --model it only names the model in the API
+[ "$NAME" = qwen4-35b-a3b ] || MODEL=$ROOT/qwen4-uncensored
+MODEL=${PICKED:-$MODEL}
 
 # preset: window, K/V type, n-max, batch, MoE cache MiB on a card with REF_FREE free, draft ubatch past 32K
 case $PRESET in
@@ -120,7 +126,7 @@ $FOUND" ;;
   esac
 fi
 [ -f "$MODEL" ] || die "no model at $MODEL
-  get it with:  hf download unsloth/Qwen4-35B-A3B-GGUF --include \"UD-IQ4_XS/*\" --local-dir qwen4
+  get it with:  $GET
   or point --model (or QWEN4_MODEL) at a quant's folder or its first .gguf shard"
 case $MODEL in
   *-00001-of-*.gguf)
@@ -172,7 +178,7 @@ trap cleanup EXIT
 try() {
   local i r
   LOG="$LOGDIR/serve3060_${PRESET}_$([ "$STOCK" = 1 ] && echo stock || echo patched)_$([ "$MTP" = 1 ] && echo "mtp$NMAX" || echo nomtp)_c${CTX}_m${CACHE}_$(date +%Y%m%d_%H%M%S).log"
-  local cmd=("$SRV" -m "$MODEL" -a qwen4-35b-a3b -ngl 99 -fa on -c "$CTX" -ctk "$KV" -ctv "$KV" --parallel 1 --fit off --jinja
+  local cmd=("$SRV" -m "$MODEL" -a "$NAME" -ngl 99 -fa on -c "$CTX" -ctk "$KV" -ctv "$KV" --parallel 1 --fit off --jinja
     ${SPEC[@]+"${SPEC[@]}"} ${BS[@]+"${BS[@]}"} ${BATCH[@]+"${BATCH[@]}"} -t "$THREADS"
     -cmoe -lm none --moe-cache-mib "$CACHE" --moe-cache-cpu-share 0
     --temp 1.0 --top-p 0.95 --top-k 20 --min-p 0 --host "$HOST" --port "$PORT" ${EXTRA[@]+"${EXTRA[@]}"})
@@ -220,7 +226,7 @@ for step in 0 1 2 3 4 5 6 7 8; do
       say "warning: $SRV ignored the switches, it looks like stock llama.cpp. Build the branch with ./rtx-3060/build.sh"
     fi
     say ""
-    say "serving qwen4-35b-a3b at http://$HOST:$PORT/v1 (OpenAI compatible), window $(num "$CTX")"
+    say "serving $NAME at http://$HOST:$PORT/v1 (OpenAI compatible), window $(num "$CTX")"
     say "  speed check: python3 $ROOT/probe.py $URL"
     say "  log: $LOG"
     say "  Ctrl+C stops it"

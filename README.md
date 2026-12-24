@@ -10,7 +10,7 @@ On a llama.cpp branch with new Vulkan kernels for Qwen4, the same Q8_0 on my Str
 
 ## RTX 3060 on a patched llama.cpp
 
-A 12 GB RTX 3060 runs the same UD-IQ4_XS with the experts in system RAM and llama.cpp's MoE cache on the card. On a llama.cpp branch with new CUDA kernels for that setup, one chat goes from 108.1 to 170.5 tok/s against stock master with the same flags, and the whole 1M window fills and decodes 36.7 tok/s 1,033,591 tokens deep, where master can't open it on 12 GB. `build.sh`, `serve.sh`, the numbers and a Strata comparison are in [rtx-3060/](rtx-3060/).
+A 12 GB RTX 3060 runs the same UD-IQ4_XS with the experts in system RAM and llama.cpp's MoE cache on the card. On a llama.cpp branch with new CUDA kernels for that setup, one chat goes from 108.1 to 170.5 tok/s against stock master with the same flags, and the whole 1M window fills and decodes 36.7 tok/s 1,033,591 tokens deep, where master can't open it on 12 GB. The scripts, the numbers, an uncensored option and a Strata comparison are in [rtx-3060/](rtx-3060/).
 
 ## The flags
 
