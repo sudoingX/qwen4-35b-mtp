@@ -40,8 +40,8 @@ Same ladder on the older q8_0-cache plus sidecar-head config at `-ub 128`:
 | 12,081 | 1,055 | 62.9 |
 | 147,465 | 586 | 23.9 |
 
-- At 12K the two caches tie (62.9 both), matching the 3090's "within 1.2% at 1K". At 147K f16 is 1.26x ahead (30.1 against 23.9) — the same quantized-cache kernel effect documented for the 3090.
-- Prompts are synthetic repeated text; real code will land somewhere else on the curve.
+- At 12K the two setups tie (62.9 both). At 147K the f16 one is 1.26x ahead (30.1 against 23.9), but the MTP head and `-ub` changed along with the cache, so that gap isn't the cache alone.
+- Prompts are synthetic repeated text; real code will land somewhere else on the curve. Repeated text is easy to draft, which is likely why 12K reads faster here than the short chat's 37.6.
 
 ### 4× T4: the built-in head beats unsloth's MTP Q8_0 sidecar
 *by [@maicent](https://github.com/maicent)*

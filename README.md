@@ -63,7 +63,7 @@ Each row is a paired A/B on one machine with the GGUF and config unchanged and o
 
 ### On a patched llama.cpp
 
-Same test on a fork with its own kernels, so these don't compare with the stock rows above. My own patched builds are in [strix-halo/](strix-halo/) and [rtx-3060/](rtx-3060/).
+Same test on a fork with its own kernels, so these don't compare with the stock rows above.
 
 | Card | Baseline tok/s | With MTP tok/s | n-max | Acceptance | Contributor |
 |---|---|---|---|---|---|

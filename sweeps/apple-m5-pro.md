@@ -9,6 +9,6 @@ n-max sweep, same model and window as the README row, median of 5 runs each (tok
 | 2 | 80.2 | 76% |
 | 3 | 70.7 | 56% |
 
-n-max 2 is best here too, as in the CUDA rows; n-max 3 is slower than 2 and slower than 1 per accepted draft. Decode gain at n-max 2 is +27%.
+n-max 2 is best here too, as on the RTX 3090 and the RTX 5090 laptop, and n-max 3 is slower than both 1 and 2. Decode gain at n-max 2 is +27%.
 
 Not measured: deeper windows, quantized KV cache, other quants.

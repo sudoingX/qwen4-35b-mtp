@@ -82,8 +82,7 @@ def main():
     patched = [r for r in rows if r["build"] == "patched"]
     if patched:
         text += ("\n\n### On a patched llama.cpp\n\nSame test on a fork with its own kernels, so these don't compare "
-                 "with the stock rows above. My own patched builds are in [strix-halo/](strix-halo/) and "
-                 "[rtx-3060/](rtx-3060/).\n\n" + table(patched))
+                 "with the stock rows above.\n\n" + table(patched))
     readme = README.read_text(encoding="utf-8")
     if readme.count(START) != 1 or readme.count(END) != 1:
         sys.exit("README.md needs one pair of speed-table markers")
