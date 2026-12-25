@@ -60,6 +60,16 @@ Each row is a paired A/B on one machine with the GGUF and config unchanged and o
 \* Apple M5 Pro 48GB: OBLITERATED Q4_K_M (dmognie community quant of Qwen4-35B-A3B) with Unsloth's separate MTP Q8_0 head loaded via -md, 131,072 window, f16 cache, llama.cpp commit 7a7142b (local master build, llama-server 1.1.1-dev), macOS 27.2.1 / Metal, both arms --parallel 1 --fit off -fa on -ngl 99 --load-mode mmap --lazy-mode on -ot per_layer_token_embd=CPU, probe.py unchanged, median of 5 runs after a warmup. The MTP-off arm is the same command with --spec-type none and no -md. Whether `-bs` was on and the memory in use aren't noted.
 \* Radeon 8060S 128GB (Strix Halo): Framework Desktop, Ryzen AI Max+ 395, unsloth **Q8_0**, 131,072 window, f16 cache, llama.cpp b13085 (`aa16847d7`) on Vulkan (Mesa 25.2.8 RADV), Linux, `-bs` in both arms (worth nothing here), platform profile `performance` with the GPU clock pinned high, GTT 39.01 GiB off / 40.71 GiB on plus 20.8 GiB of n-gram table and token embeddings in system RAM, `probe.py` median of 3 runs after a warmup, both arms started by `serve.sh` (`--no-mtp` and `--n-max 3`). The full 1,048,576 window fits on the GPU too: 45.4 / 78.0 tok/s at 68.95 GiB of GTT, 89.4 GiB of RAM in all.
 \* 4× Tesla T4 15GB: UD-IQ4_XS, 262,144 window, f16 cache, llama.cpp b12973 (59b7165), Windows Server 2025 / CUDA 12.2, TCC, layer split across four cards, VRAM 8,156 / 7,218 / 7,678 / 7,736 MiB, `probe.py` median of 3 runs after a warmup at 7f8c075, both arms `--parallel 1` without `-bs`.
+
+### On a patched llama.cpp
+
+Same test on a fork with its own kernels, so these don't compare with the stock rows above. My own patched builds are in [strix-halo/](strix-halo/) and [rtx-3060/](rtx-3060/).
+
+| Card | Baseline tok/s | With MTP tok/s | n-max | Acceptance | Contributor |
+|---|---|---|---|---|---|
+| [Intel Arc B390 64GB (iGPU)](sweeps/intel-arc-b390.md) | 29.3 | 52.4 | 2 | 0.81 | [@synacktic](https://github.com/synacktic) |
+
+\* Intel Arc B390 64GB (iGPU): UD-Q4_K_M (`unsloth/Qwen4-35B-A3B-GGUF@85a51187`), 262,144 window, f16 cache, [`synacktic/llama.cpp@503f993a3`](https://github.com/synacktic/llama.cpp/tree/503f993a3711c305a3565bfb939ce48e221d853d) (`b12885`, Vulkan fork with Xe3 kernels, fused MTP sync+draft, q4_K 98K MTP head, and `#33778` global `nextn.hnorm`), Linux/Vulkan (Mesa 26.3.1 ANV), GPU GTT 31,154 MiB off / 35,105 MiB on (10.73 GiB PLE n-gram table lazily mmap'd on NVMe via `-ot per_layer_token_embd=CPU`), `probe.py` unchanged at `b4cee9d`, median of 3 runs after a warmup, both arms launched directly with `--parallel 1 --fit off` (full flags and `n-max` sweep in [sweeps/intel-arc-b390.md](sweeps/intel-arc-b390.md)).
 <!-- speed-table:end -->
 
 A card's name links to its deeper study in [sweeps/](sweeps/) when it has one. My patched llama.cpp builds have their own pages: [Strix Halo](strix-halo/) and [RTX 3060 12GB](rtx-3060/).
